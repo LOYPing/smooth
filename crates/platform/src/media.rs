@@ -192,6 +192,8 @@ pub fn start(post: Post<Option<Track>>) -> Sender<Cmd> {
         let mut picked: Option<String> = None;
         let mut song = (String::new(), String::new(), None);
         let mut last: Option<Track> = None;
+        // A player often drops the title, or the session itself, for a moment between songs.
+        let mut gap: Option<Instant> = None;
         let mut cmd = Cmd::Sessions;
         loop {
             let all: Vec<Session> = m.GetSessions().map(|v| v.into_iter().collect()).unwrap_or_default();
@@ -249,14 +251,25 @@ pub fn start(post: Post<Option<Track>>) -> Sender<Cmd> {
             } else {
                 song = Default::default();
             }
-            let now = watch.as_ref().and_then(|w| read(&w.session, &song, all.len()).ok()).filter(|t| !t.title.is_empty());
+            let fresh = watch.as_ref().and_then(|w| read(&w.session, &song, all.len()).ok()).filter(|t| !t.title.is_empty());
+            let now = if fresh.is_some() {
+                gap = None;
+                fresh
+            } else if last.is_some() {
+                // Keep the song on screen until the next one is actually there.
+                let until = *gap.get_or_insert_with(|| Instant::now() + Duration::from_millis(900));
+                if Instant::now() < until { last.clone() } else { None }
+            } else {
+                None
+            };
             if now != last {
                 last = now.clone();
                 post(now);
             }
-            cmd = match rx.recv() {
+            cmd = match if gap.is_some() { rx.recv_timeout(Duration::from_millis(120)) } else { rx.recv().map_err(|_| std::sync::mpsc::RecvTimeoutError::Disconnected) } {
                 Ok(c) => c,
-                Err(_) => break,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Cmd::Changed,
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
             };
             // Players announce every change several times over. A later command must not be eaten.
             let mut later = None;

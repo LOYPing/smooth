@@ -3,7 +3,7 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
-## 0.4.2
+## 0.5.1
 
 ### Новое
 
@@ -35,6 +35,7 @@ those who use Smooth: what they will notice, in plain words.
 - После «Очистить буфер» окно буфера закрывается, если в нём ничего не осталось.
 - На вкладке уведомлений есть маленькая кнопка, которая очищает их сразу.
 - Часы на главной панели стали чуть крупнее.
+- При смене трека музыкальный виджет больше не пропадает целиком: меняются обложка, название и длительность.
 
 ## 0.4.1
 
