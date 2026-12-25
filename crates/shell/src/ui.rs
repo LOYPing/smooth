@@ -301,6 +301,37 @@ impl<'a, 'p> Ui<'a, 'p> {
             s.role = Role::Radio(*on);
         }
     }
+    /// Same control, but each cell follows its own label instead of sharing the width equally.
+    pub fn segments_fit(&mut self, r: Rect, items: &[(String, bool, Act)]) {
+        self.p.fill(r, 12.0, self.c.well);
+        let inner = r.inset(3.0, 3.0);
+        let gap = 3.0;
+        let mut widths: Vec<f32> = items.iter().map(|(label, ..)| self.p.measure(label, 12.5, 600) + 22.0).collect();
+        let gaps = gap * items.len().saturating_sub(1) as f32;
+        let sum: f32 = widths.iter().sum();
+        if sum + gaps < inner.w && !widths.is_empty() {
+            let extra = ((inner.w - gaps - sum) / widths.len() as f32).min(8.0);
+            for w in &mut widths {
+                *w += extra;
+            }
+        } else if sum + gaps > inner.w && sum > 0.0 {
+            let scale = ((inner.w - gaps) / sum).max(0.0);
+            for w in &mut widths {
+                *w *= scale;
+            }
+        }
+        let mut x = inner.x;
+        for ((label, on, act), w) in items.iter().zip(widths) {
+            let cell = rect(x, inner.y, w, inner.h);
+            if *on {
+                self.p.fill(cell, 9.5, self.c.raised);
+            }
+            self.center(label, cell.inset(4.0, 0.0), 12.5, if *on { 600 } else { 400 }, if *on { self.c.text } else { self.c.dim });
+            let s = self.spot(cell, label, 9.5, act.clone());
+            s.role = Role::Radio(*on);
+            x += w + gap;
+        }
+    }
     pub fn field(&mut self, r: Rect, f: Field, placeholder: &str, glyph: Option<char>, size: f32) {
         let on = self.st.field == Some(f);
         self.p.fill(r, (r.h / 2.0).min(14.0), if on { self.c.raised } else { self.c.well });
@@ -412,5 +443,5 @@ pub fn bytes(n: u64) -> String {
         _ => (n / 1024.0, "KB"),
     };
     let s = if v >= 100.0 || u == "KB" { format!("{v:.0}") } else { format!("{v:.1}") };
-    format!("{} {u}", if smooth_core::i18n::polish() { s.replace('.', ",") } else { s })
+    format!("{} {u}", if smooth_core::i18n::comma() { s.replace('.', ",") } else { s })
 }

@@ -3,9 +3,10 @@ use crate::image::{self, Pixels};
 use crate::Post;
 use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Foundation::TypedEventHandler;
+use windows_future::{AsyncStatus, IAsyncOperation};
 use windows::Media::Control::*;
 use windows::Storage::Streams::*;
 
@@ -70,17 +71,50 @@ pub enum Cmd {
 
 const TICKS: f64 = 1e7;
 
+/// Do not wait forever: a stuck player would otherwise freeze every later command.
+/// `cancel` is only for reads. A skip or pause must not be called off.
+fn waited<T: windows::core::RuntimeType>(op: IAsyncOperation<T>, ms: u64, cancel: bool) -> Option<T> {
+    let until = Instant::now() + Duration::from_millis(ms);
+    loop {
+        match op.Status() {
+            Ok(AsyncStatus::Completed) => return op.GetResults().ok(),
+            Ok(AsyncStatus::Started) if Instant::now() < until => std::thread::sleep(Duration::from_millis(20)),
+            _ => {
+                if cancel {
+                    let _ = op.Cancel();
+                }
+                return None;
+            }
+        }
+    }
+}
+
 fn cover(r: &IRandomAccessStreamReference) -> Option<Pixels> {
-    let s = r.OpenReadAsync().ok()?.join().ok()?;
+    let s = waited(r.OpenReadAsync().ok()?, 1500, true)?;
     let n = s.Size().ok()?;
     if n == 0 || n > 20_000_000 {
+        let _ = s.Close();
         return None;
     }
     let rd = DataReader::CreateDataReader(&s.GetInputStreamAt(0).ok()?).ok()?;
-    rd.LoadAsync(n as u32).ok()?.join().ok()?;
+    let loaded = waited(rd.LoadAsync(n as u32).ok()?, 1500, true);
     let mut b = vec![0u8; n as usize];
-    rd.ReadBytes(&mut b).ok()?;
-    image::decode(&b, 400).ok()
+    let ok = loaded.is_some() && rd.ReadBytes(&mut b).is_ok();
+    let _ = rd.Close();
+    let _ = s.Close();
+    ok.then(|| image::decode(&b, 400).ok()).flatten()
+}
+
+fn take_song(s: &Session, song: &mut (String, String, Option<Arc<Pixels>>)) {
+    let Some(p) = s.TryGetMediaPropertiesAsync().ok().and_then(|a| waited(a, 1500, true)) else { return };
+    let title = p.Title().map(|t| t.to_string()).unwrap_or_default();
+    let artist = p.Artist().map(|t| t.to_string()).unwrap_or_default();
+    let new = p.Thumbnail().ok().and_then(|t| cover(&t));
+    // Keep the same picture object when nothing changed, so nothing is redrawn.
+    let keep = song.0 == title && song.1 == artist && song.2.as_deref() == new.as_ref();
+    if !keep {
+        *song = (title, artist, new.map(Arc::new));
+    }
 }
 
 struct Watch {
@@ -176,22 +210,39 @@ pub fn start(post: Post<Option<Track>>) -> Sender<Cmd> {
             }
             if let Some(w) = &watch {
                 let s = &w.session;
-                let _ = match cmd {
-                    Cmd::Toggle => s.TryTogglePlayPauseAsync().map(|_| ()),
-                    Cmd::Next => s.TrySkipNextAsync().map(|_| ()),
-                    Cmd::Prev => s.TrySkipPreviousAsync().map(|_| ()),
-                    Cmd::Seek(t) => s.TryChangePlaybackPositionAsync((t * TICKS) as i64).map(|_| ()),
-                    _ => Ok(()),
+                let skipped = match cmd {
+                    Cmd::Toggle => s.TryTogglePlayPauseAsync().ok().map(|a| waited(a, 1500, false)).is_some(),
+                    Cmd::Next => s.TrySkipNextAsync().ok().map(|a| waited(a, 1500, false)).is_some(),
+                    Cmd::Prev => s.TrySkipPreviousAsync().ok().map(|a| waited(a, 1500, false)).is_some(),
+                    Cmd::Seek(t) => s.TryChangePlaybackPositionAsync((t * TICKS) as i64).ok().map(|a| waited(a, 1500, false)).is_some(),
+                    _ => false,
                 };
-                if cmd == Cmd::Song {
-                    if let Ok(p) = s.TryGetMediaPropertiesAsync().and_then(|a| a.join()) {
-                        let title = p.Title().map(|t| t.to_string()).unwrap_or_default();
-                        let artist = p.Artist().map(|t| t.to_string()).unwrap_or_default();
-                        let new = p.Thumbnail().ok().and_then(|t| cover(&t));
-                        // Keep the same picture object when nothing changed, so nothing is redrawn.
-                        let keep = song.0 == title && song.1 == artist && song.2.as_deref() == new.as_ref();
-                        if !keep {
-                            song = (title, artist, new.map(Arc::new));
+                if cmd == Cmd::Song || skipped {
+                    let was = song.clone();
+                    take_song(s, &mut song);
+                    // Players often announce the title first and the cover a moment later.
+                    // Wait until both have moved, so the widget can change them together.
+                    if matches!(cmd, Cmd::Next | Cmd::Prev | Cmd::Song) {
+                        let began = Instant::now();
+                        let skip = matches!(cmd, Cmd::Next | Cmd::Prev);
+                        loop {
+                            let titled = song.0 != was.0 || song.1 != was.1;
+                            let covered = song.2 != was.2;
+                            if titled && covered {
+                                break;
+                            }
+                            if skip {
+                                if titled && began.elapsed() >= Duration::from_millis(320) {
+                                    break;
+                                }
+                                if began.elapsed() >= Duration::from_millis(640) {
+                                    break;
+                                }
+                            } else if !titled || began.elapsed() >= Duration::from_millis(240) {
+                                break;
+                            }
+                            std::thread::sleep(Duration::from_millis(40));
+                            take_song(s, &mut song);
                         }
                     }
                 }
@@ -207,12 +258,25 @@ pub fn start(post: Post<Option<Track>>) -> Sender<Cmd> {
                 Ok(c) => c,
                 Err(_) => break,
             };
-            // Players announce every change several times over.
-            while cmd == Cmd::Changed {
+            // Players announce every change several times over. A later command must not be eaten.
+            let mut later = None;
+            while matches!(cmd, Cmd::Changed | Cmd::Song) {
                 match rx.try_recv() {
-                    Ok(c) => cmd = c,
+                    Ok(c) if matches!(c, Cmd::Changed | Cmd::Song) => {
+                        if c == Cmd::Song {
+                            cmd = Cmd::Song;
+                        }
+                    }
+                    Ok(c) => {
+                        later = Some(c);
+                        break;
+                    }
                     Err(_) => break,
                 }
+            }
+            if let Some(c) = later {
+                // Finish this Song/Changed, then take the command that arrived meanwhile.
+                let _ = own.send(c);
             }
         }
     });

@@ -274,7 +274,7 @@ impl Caret {
     }
 }
 
-/// How far the pointer reaches: icons near it grow. One per bar.
+/// How far the pointer reaches: only the icon under it grows. One per bar.
 pub struct Lens {
     pub props: CompositionPropertySet,
 }

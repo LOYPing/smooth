@@ -172,6 +172,10 @@ impl Motion {
     pub fn follow(&self) -> Option<Spring> {
         self.spring(22.0, 0.82)
     }
+    /// The selection ring when the keyboard moves it: quicker than `follow`, without a bounce.
+    pub fn ring(&self) -> Option<Spring> {
+        self.spring(38.0, 1.0)
+    }
     pub fn content_in(&self) -> Duration {
         self.time(150.0)
     }

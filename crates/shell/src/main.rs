@@ -54,7 +54,14 @@ fn main() {
         }
     };
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
-    smooth_core::i18n::set_polish(util::system_look().polish);
+    let look = util::system_look();
+    smooth_core::i18n::set_tongue(if look.russian {
+        smooth_core::i18n::Tongue::Ru
+    } else if look.polish {
+        smooth_core::i18n::Tongue::Pl
+    } else {
+        smooth_core::i18n::Tongue::En
+    });
     match first {
         "" | "--try" => run(first == "--try"),
         "--render" => {
@@ -77,7 +84,7 @@ fn main() {
         "--install" => end(install::install()),
         "--uninstall" => end(install::uninstall()),
         "--claude-statusline" => install::claude_line(),
-        "--version" => println!("{} {}", smooth_core::APP, env!("CARGO_PKG_VERSION")),
+        "--version" => println!("{} {}", smooth_core::APP, smooth_core::release::Version::own_label()),
         "--help" | "-h" | "/?" => println!("{HELP}"),
         other => {
             eprintln!("unknown option: {other}\n{HELP}");

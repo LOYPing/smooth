@@ -14,7 +14,7 @@ const LIST: f32 = 186.0;
 
 fn tabs(st: &State) -> Vec<Tab> {
     let h = &st.cfg.home;
-    [(h.stash, Tab::Stash), (h.todo, Tab::Todo), (h.notifications, Tab::Notes)].into_iter().filter(|t| t.0).map(|t| t.1).collect()
+    [(h.todo, Tab::Todo), (h.notifications, Tab::Notes)].into_iter().filter(|t| t.0).map(|t| t.1).collect()
 }
 /// The tab on show; the chosen one may have been switched off.
 fn tab(st: &State) -> Option<Tab> {
@@ -72,8 +72,8 @@ pub fn draw(ui: &mut Ui) {
         head.cut_right(8.0);
     }
     let time = st.clock(minutes(st.now));
-    let w = ui.p.measure(&time, 30.0, 600) + 6.0;
-    ui.right(&time, head.cut_right(w), 30.0, 600, c.text);
+    let w = ui.p.measure(&time, 34.0, 600) + 6.0;
+    ui.right(&time, head.cut_right(w), 34.0, 600, c.text);
     head.cut_right(10.0);
     ui.text(&greeting(st), rect(head.x, head.y + 2.0, head.w, 26.0), 19.0, 600, c.text);
     ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
@@ -98,7 +98,16 @@ pub fn draw(ui: &mut Ui) {
                 (if n > 0 { format!("{name}  {n}") } else { name.to_string() }, t == on, Act::Tab(t))
             })
             .collect();
-        ui.segments(a.cut_top(36.0), &items);
+        let bar = a.cut_top(36.0);
+        ui.segments(bar, &items);
+        // The list's own clear button sits below the fold; this one stays on the tab.
+        if !st.notes.is_empty() {
+            if let Some(i) = tabs(st).iter().position(|t| *t == Tab::Notes) {
+                let mut cell = bar.inset(3.0, 3.0).columns(items.len(), 3.0)[i];
+                let b = cell.cut_right(26.0).center(22.0, 22.0);
+                ui.icon_button(b, g::DELETE, tr("Clear everything"), Act::NotesClear);
+            }
+        }
         a.cut_top(10.0);
         let mut list = a.cut_top(LIST);
         a.cut_top(10.0);
@@ -128,28 +137,53 @@ pub fn draw(ui: &mut Ui) {
     }
 }
 
+fn media_art(ui: &mut Ui, cover: &Option<(std::sync::Arc<smooth_platform::image::Pixels>, std::rc::Rc<smooth_compose::Bitmap>, Option<smooth_core::color::Color>)>, app: &str, r: Rect, opacity: f32) {
+    match cover {
+        Some(k) => ui.p.image(&k.1, r, 13.0, opacity),
+        None => {
+            ui.p.fill(r, 13.0, ui.c.track.alpha(opacity));
+            match ui.st.icon(app) {
+                Some(b) => ui.p.image_fit(&b, r.center(44.0, 44.0), opacity),
+                None => ui.picture(&IconRef::App(app.to_string()), r.center(44.0, 44.0)),
+            }
+        }
+    }
+}
+
 fn media(ui: &mut Ui, r: Rect) {
-    let (st, c) = (ui.st, ui.c);
-    let Some(t) = &st.track else { return };
-    let tint = music_color(st);
+    let Some(track) = ui.st.track.clone() else { return };
+    let t = &track;
+    let c = ui.c;
+    let mix = ui.st.media_mix();
+    let fade = ui.st.media_fade.clone().filter(|_| mix < 1.0);
+    let tint = match &fade {
+        Some(w) => {
+            let old = w.cover.as_ref().and_then(|c| c.2).filter(|_| ui.st.cfg.look.album_colour).unwrap_or(ui.st.pal.accent);
+            old.mix(music_color(ui.st), mix)
+        }
+        None => music_color(ui.st),
+    };
+    let now_cover = ui.st.cover.clone();
     ui.p.fill_gradient(r, 18.0, &[(0.0, tint.alpha(0.26)), (1.0, tint.alpha(0.07))], true);
     let mut a = r.inset(12.0, 12.0);
     let cover = a.cut_left(92.0);
-    match &st.cover {
-        Some(k) => ui.p.image(&k.1, cover, 13.0, 1.0),
-        None => {
-            ui.p.fill(cover, 13.0, c.track);
-            ui.picture(&IconRef::App(t.app.clone()), cover.center(44.0, 44.0));
-        }
+    if let Some(w) = &fade {
+        media_art(ui, &w.cover, &w.app, cover, 1.0 - mix);
     }
+    media_art(ui, &now_cover, &t.app, cover, if fade.is_some() { mix } else { 1.0 });
     a.cut_left(14.0);
     let mut top = a.cut_top(40.0);
     if t.sources > 1 {
         let b = top.cut_right(30.0);
         ui.icon_button(rect(b.x, b.y, 28.0, 28.0), g::CAST, tr("Another player"), Act::Media(smooth_platform::media::Cmd::Other));
     }
-    ui.text(&t.title, rect(top.x, top.y, top.w, 21.0), 14.5, 600, c.text);
-    ui.text(if t.artist.is_empty() { tr("Unknown artist") } else { &t.artist }, rect(top.x, top.y + 20.0, top.w, 18.0), 12.5, 400, c.dim);
+    if let Some(w) = &fade {
+        ui.text(&w.title, rect(top.x, top.y, top.w, 21.0), 14.5, 600, c.text.alpha(1.0 - mix));
+        ui.text(if w.artist.is_empty() { tr("Unknown artist") } else { &w.artist }, rect(top.x, top.y + 20.0, top.w, 18.0), 12.5, 400, c.dim.alpha(1.0 - mix));
+    }
+    let shown = if fade.is_some() { mix } else { 1.0 };
+    ui.text(&t.title, rect(top.x, top.y, top.w, 21.0), 14.5, 600, c.text.alpha(shown));
+    ui.text(if t.artist.is_empty() { tr("Unknown artist") } else { &t.artist }, rect(top.x, top.y + 20.0, top.w, 18.0), 12.5, 400, c.dim.alpha(shown));
     let mut keys = a.cut_bottom(32.0);
     let now = t.now();
     if t.duration > 0.0 {
@@ -206,7 +240,8 @@ fn timer(ui: &mut Ui, r: Rect) {
     ui.button(focus, Some(g::FOCUS), &format!("{} {m}", tr("Focus")), Kind::Primary, Act::Focus);
     a.cut_right(8.0);
     for n in [15, 5] {
-        ui.button(a.cut_right(if n > 9 { 62.0 } else { 55.0 }), None, &format!("{n} min"), Kind::Normal, Act::Timer(n * 60)).label = format!("{} {n} min", tr("Timer"));
+        let unit = if smooth_core::i18n::russian() { "мин" } else { "min" };
+        ui.button(a.cut_right(if n > 9 { 62.0 } else { 55.0 }), None, &format!("{n} {unit}"), Kind::Normal, Act::Timer(n * 60)).label = format!("{} {n} {unit}", tr("Timer"));
         a.cut_right(6.0);
     }
     ui.spot(a, tr("Set a timer"), 10.0, Act::Field(Field::Timer)).role = Role::Field;
@@ -233,9 +268,9 @@ pub fn ago(st: &State, utc: i64) -> String {
     let s = (super::bar::utc(st) - utc).max(0);
     match s {
         0..=59 => tr("now").into(),
-        60..=3599 => format!("{} min", s / 60),
-        3600..=86399 => format!("{} h", s / 3600),
-        _ => smooth_core::i18n::plural((s / 86400) as u64, "day", "days", ["dzień", "dni", "dni"]),
+        60..=3599 => format!("{} {}", s / 60, if smooth_core::i18n::russian() { "мин" } else { "min" }),
+        3600..=86399 => format!("{} {}", s / 3600, if smooth_core::i18n::russian() { "ч" } else { "h" }),
+        _ => smooth_core::i18n::plural((s / 86400) as u64, "day", "days", ["dzień", "dni", "dni"], ["день", "дня", "дней"]),
     }
 }
 

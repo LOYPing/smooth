@@ -13,7 +13,15 @@ use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, Config, Edge, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, Theme};
 use smooth_core::edit::TextBox;
-use smooth_core::i18n::tr;
+use smooth_core::i18n::{tr, Tongue};
+
+fn font_locale() -> &'static str {
+    match smooth_core::i18n::tongue() {
+        Tongue::Ru => "ru-RU",
+        Tongue::Pl => "pl-PL",
+        Tongue::En => "en-US",
+    }
+}
 use smooth_core::release::{Memory, News, Version};
 use smooth_core::stash::StashKind;
 use smooth_core::store::{self, KeptTimer};
@@ -83,6 +91,10 @@ pub enum Tick {
     TrayClick,
     /// Give a tray app time to take focus or finish exiting.
     TrayMenu,
+    /// A track change is still fading.
+    Media,
+    /// A floating island may need to step off the edge.
+    Yield,
 }
 
 struct TrayMenu {
@@ -236,6 +248,7 @@ impl App {
         let (link, rx) = Link::new(host);
         let gfx = Gfx::new()?;
         gfx.shared.set_family(&cfg.look.font);
+        gfx.shared.set_locale(font_locale());
         let mut st = State::new(cfg, look);
         st.user = util::user_name();
         st.todos = store::load(&file("todos.json"));
@@ -324,7 +337,7 @@ impl App {
         a.wallpaper();
         a.power();
         let now = Instant::now();
-        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
+        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look, Tick::Yield] {
             a.at(t, now);
         }
         a.arrived();
@@ -630,10 +643,10 @@ impl App {
                 self.after(Tick::Limits, if self.st.cfg.bar.order.contains(&Island::Ai) { 60_000 } else { 600_000 });
             }
             Tick::Agents if self.st.cfg.alerts.agents != Agents::Off => {
-                let now = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::stamp(&r));
+                let now = jobs::agents_stamp(self.st.cfg.alerts.cursor);
                 if now != self.agents_at {
                     self.agents_at = now;
-                    jobs::agents(&self.link);
+                    jobs::agents(&self.link, self.st.cfg.alerts.cursor);
                 }
                 self.after(Tick::Agents, 2000);
             }
@@ -661,6 +674,16 @@ impl App {
             }
             Tick::TrayClick => self.tray_click = None,
             Tick::TrayMenu => self.tray_foreground(true),
+            Tick::Media => {
+                if self.st.media_mix() >= 1.0 {
+                    self.st.media_fade = None;
+                    self.dirty |= topic::MEDIA;
+                } else if self.st.media_fade.is_some() {
+                    self.dirty |= topic::MEDIA;
+                    self.after(Tick::Media, 16);
+                }
+            }
+            Tick::Yield => self.yield_islands(),
         }
     }
 
@@ -843,6 +866,36 @@ impl App {
         match m {
             Msg::Key(k) => self.key(k),
             Msg::Track(t) => {
+                let turned = match (&st.track, &t) {
+                    (Some(a), Some(b)) => {
+                        a.title != b.title
+                            || a.artist != b.artist
+                            || a.app != b.app
+                            || match (&a.cover, &b.cover) {
+                                (Some(x), Some(y)) => !std::sync::Arc::ptr_eq(x, y),
+                                (x, y) => x.is_some() != y.is_some(),
+                            }
+                    }
+                    _ => false,
+                };
+                if t.is_none() {
+                    st.media_fade = None;
+                } else if turned && st.look.animations {
+                    // A cover that arrives a moment after the title keeps the fade already running.
+                    let late_cover = st.media_fade.is_some()
+                        && st.track.as_ref().zip(t.as_ref()).is_some_and(|(a, b)| a.title == b.title && a.artist == b.artist);
+                    if !late_cover {
+                        if let Some(old) = st.track.as_ref() {
+                            st.media_fade = Some(MediaFade {
+                                title: old.title.clone(),
+                                artist: old.artist.clone(),
+                                app: old.app.clone(),
+                                cover: st.cover.clone(),
+                                at: Instant::now(),
+                            });
+                        }
+                    }
+                }
                 let new = t.as_ref().and_then(|t| t.cover.clone());
                 match new {
                     Some(p) => {
@@ -855,6 +908,9 @@ impl App {
                 }
                 st.track = t;
                 self.dirty |= topic::MEDIA;
+                if st.media_fade.is_some() {
+                    self.later(Tick::Media, 16);
+                }
             }
             Msg::Levels(v) => {
                 st.levels = v;
@@ -1067,11 +1123,14 @@ impl App {
     /// Everything about how it looks: language, colours, motion.
     pub fn look(&mut self) {
         let (cfg, sys) = (&self.st.cfg, self.st.look);
-        smooth_core::i18n::set_polish(match cfg.general.language {
-            Lang::Auto => sys.polish,
-            Lang::En => false,
-            Lang::Pl => true,
+        smooth_core::i18n::set_tongue(match cfg.general.language {
+            Lang::Auto if sys.russian => smooth_core::i18n::Tongue::Ru,
+            Lang::Auto if sys.polish => smooth_core::i18n::Tongue::Pl,
+            Lang::Auto | Lang::En => smooth_core::i18n::Tongue::En,
+            Lang::Pl => smooth_core::i18n::Tongue::Pl,
+            Lang::Ru => smooth_core::i18n::Tongue::Ru,
         });
+        self.gfx.shared.set_locale(font_locale());
         let dark = match cfg.look.theme {
             Theme::Dark => true,
             Theme::Light => false,
@@ -1209,6 +1268,25 @@ impl App {
         let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
         for s in &mut self.screens {
             s.reserve(&self.st, on);
+        }
+        if !c.bar.reserve_space && c.bar.hide == Hide::Never {
+            self.after(Tick::Yield, 40);
+        } else {
+            self.cancel(Tick::Yield);
+            self.yield_islands();
+        }
+    }
+    /// In floating mode, the island under the pointer steps off the edge.
+    pub(crate) fn yield_islands(&mut self) {
+        let floating = !self.st.cfg.bar.reserve_space && self.st.cfg.bar.hide == Hide::Never;
+        let busy = self.shown.panel.is_some() || self.shown.menu.is_some() || !matches!(self.grab, crate::input::Grab::None);
+        let (px, py) = self.pointer();
+        for s in &mut self.screens {
+            let at = (util::monitor_at(px, py) == s.m.id).then(|| s.point(px - s.m.x, py - s.m.y));
+            s.yield_edge(&self.st, self.motion, at, busy || !floating);
+        }
+        if floating {
+            self.after(Tick::Yield, 40);
         }
     }
 
@@ -1467,6 +1545,7 @@ impl App {
             What::Widget(i) => *i,
             What::Weather | What::Quick(_) => Island::Status,
             What::Windows(_) => Island::Apps,
+            What::Clips => crate::overlay::clips_island(&self.st),
             _ => Island::Pill,
         };
         let from = from.or_else(|| {
@@ -1649,8 +1728,10 @@ impl App {
         if again || self.told_by_shot(&n.aumid) {
             return;
         }
-        // The agents of T3 Code are told about by `agents`, which knows the thread.
-        if self.st.cfg.alerts.agents != Agents::Off && self.st.t3().is_some_and(|a| a.id == self.st.sender(&n)) {
+        // The agents of T3 Code and Cursor are told about by `agents`, which knows the thread.
+        if self.st.cfg.alerts.agents != Agents::Off
+            && (self.st.t3().is_some_and(|a| a.id == self.st.sender(&n)) || self.st.cursor().is_some_and(|a| a.id == self.st.sender(&n)))
+        {
             return;
         }
         let secs = Duration::from_secs(self.st.cfg.alerts.seconds as u64);
@@ -1776,7 +1857,7 @@ impl App {
             }
         }
     }
-    /// Agents have moved on. What matters most is told, unless the user is looking at T3 Code anyway.
+    /// Agents have moved on. What matters most is told, unless the user is looking at that program anyway.
     fn agents(&mut self, now: Option<Vec<Agent>>) {
         let was = std::mem::replace(&mut self.st.agents, now);
         self.dirty |= topic::APPS | topic::PILL;
@@ -1784,7 +1865,9 @@ impl App {
         let mut news = smooth_core::agents::news(&was, now);
         news.retain(|a| a.phase.wanted(self.st.cfg.alerts.agents));
         let Some(a) = news.into_iter().max_by_key(|a| (a.phase.waits(), a.phase == Phase::Failed)).cloned() else { return };
-        let app = self.st.t3().map_or(String::new(), |a| a.id.clone());
+        let cursor = smooth_core::agents::cursor_id(&a.id);
+        let host = if cursor { self.st.cursor() } else { self.st.t3() };
+        let app = host.map_or(String::new(), |a| a.id.clone());
         let looking = !app.is_empty() && self.st.owner.get(&self.st.active) == Some(&app);
         if looking || self.quiet() {
             return;
@@ -1792,7 +1875,7 @@ impl App {
         let body = [crate::views::bar::doing(a.phase), a.project.as_str()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · ");
         self.say(&a.title, &body);
         if let Some(t) = &mut self.st.toast {
-            (t.note.app, t.note.aumid, t.to) = ("T3 Code".into(), app, To::Thread(a.id));
+            (t.note.app, t.note.aumid, t.to) = (if cursor { "Cursor".into() } else { "T3 Code".into() }, app, To::Thread(a.id));
         }
     }
     // New versions.
@@ -1835,11 +1918,7 @@ impl App {
         }
     }
     pub fn look_for_update(&mut self) {
-        if !self.st.update.busy() {
-            self.st.update.stage = Stage::Looking;
-            self.dirty |= topic::UPDATE;
-            crate::update::look(&self.link);
-        }
+        // Official GitHub updates are off for this local build.
     }
     fn newest(&mut self, a: Answer) {
         let u = &mut self.st.update;
@@ -1939,7 +2018,8 @@ impl App {
             self.st.events.clear();
             self.later(Tick::Calendars, 0);
         }
-        if was.alerts.agents != now.alerts.agents {
+        if was.alerts.agents != now.alerts.agents || was.alerts.cursor != now.alerts.cursor {
+            self.agents_at = None;
             self.after(Tick::Agents, 0);
         }
         if was.ai != now.ai {

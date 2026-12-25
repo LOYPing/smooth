@@ -96,6 +96,7 @@ impl App {
         let Some(n) = self.index(h) else { return };
         let pos = (self.screens[n].m.x + x, self.screens[n].m.y + y);
         self.last = pos;
+        self.yield_islands();
         if self.switch_cursor.is_some() && pointer_moved(&mut self.switch_cursor, pos) && matches!(self.hover, Some((_, Slot::Sheet, _))) {
             // Re-evaluate hover if a synthetic move already cached the spot under the still cursor.
             self.hover = None;
@@ -133,7 +134,7 @@ impl App {
                         self.grab = Grab::App(key, h);
                         self.drag_app(n, x);
                     }
-                    (Slot::Bar(i), None) if far > ISLAND_DRAG && *i != Island::Pill && self.shown.panel.is_none() => {
+                    (Slot::Bar(i), None) if far > ISLAND_DRAG && self.shown.panel.is_none() => {
                         let i = *i;
                         let place = *place;
                         self.hide_tip();
@@ -219,11 +220,22 @@ impl App {
     /// The pointer is at a point of screen `n`, or has left it.
     pub fn point(&mut self, n: usize, at: Option<(f32, f32)>) {
         let win = self.screens[n].input;
-        let hit = at.and_then(|(x, y)| self.screens[n].hit(&self.st, x, y)).map(|(s, p)| (win, s, p));
+        let mut hit = at.and_then(|(x, y)| self.screens[n].hit(&self.st, x, y)).map(|(s, p)| (win, s, p));
+        // A menu separator is not a row. Keep the last row lit until the pointer reaches the next one.
+        if let (Some((w, Slot::Menu, None)), Some((hw, Slot::Menu, Some(place)))) = (hit, self.hover) {
+            if w == hw && self.screens[n].spot(Slot::Menu, place).is_some() {
+                hit = Some((w, Slot::Menu, Some(place)));
+            }
+        }
         self.pointer = at.map(|(x, y)| (win, x, y));
         let over_apps = matches!(hit, Some((_, Slot::Bar(Island::Apps), _)));
+        // Grow the icon under the pointer, not the neighbours around it.
+        let icon_x = hit.and_then(|(_, slot, place)| {
+            (slot == Slot::Bar(Island::Apps)).then_some(())?;
+            self.screens[n].spot(slot, place?).map(|(_, r)| r.cx())
+        });
         if hit == self.hover {
-            if let (true, Some((x, _))) = (over_apps, at) {
+            if let Some(x) = icon_x {
                 self.screens[n].lens_to(x);
             }
             return;
@@ -232,22 +244,30 @@ impl App {
         // Another surface than before: that one loses its highlight.
         if let Some((w, slot, _)) = was.filter(|w| hit.is_none_or(|h| (h.0, h.1) != (w.0, w.1))) {
             if let Some(k) = self.index(w) {
-                let _ = self.screens[k].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, None));
+                let _ = self.screens[k].with(&self.st, self.motion, slot, |cx, s| s.page.hover_on(cx, None, slot == Slot::Menu));
                 if let Slot::Bar(i) = slot {
                     self.screens[k].lift(&self.st, i, false, self.motion);
                 }
-                if slot == Slot::Bar(Island::Apps) {
+                if slot == Slot::Bar(Island::Apps) && icon_x.is_none() {
                     self.screens[k].magnify(None, self.motion);
                 }
             }
         }
         if let Some((_, slot, place)) = hit {
-            let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, place));
+            let snap = slot == Slot::Menu;
+            let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.hover_on(cx, place, snap));
             if let (Slot::Bar(i), true) = (slot, was.is_none_or(|w| (w.0, w.1) != (win, slot))) {
                 self.screens[n].lift(&self.st, i, true, self.motion);
             }
-            if over_apps && !matches!(was, Some((w, Slot::Bar(Island::Apps), _)) if w == win) {
-                self.screens[n].magnify(at.map(|a| a.0), self.motion);
+            if let Some(x) = icon_x {
+                let same_bar = matches!(was, Some((w, Slot::Bar(Island::Apps), Some(_))) if w == win);
+                if same_bar {
+                    self.screens[n].lens_to(x);
+                } else {
+                    self.screens[n].magnify(Some(x), self.motion);
+                }
+            } else if over_apps && matches!(was, Some((w, Slot::Bar(Island::Apps), Some(_))) if w == win) {
+                self.screens[n].magnify(None, self.motion);
             }
         }
         let spot = hit.and_then(|(_, s, p)| self.screens[n].spot(s, p?)).map(|(s, _)| s.clone());
@@ -257,6 +277,7 @@ impl App {
             if self.switch_cursor.is_none() {
                 if let Some(i) = self.st.switch.iter().position(|x| x == w).filter(|i| *i != self.st.selected) {
                     self.st.selected = i;
+                    self.st.ring_snap = true;
                     self.dirty |= topic::VIEW;
                 }
             }
@@ -275,7 +296,7 @@ impl App {
             _ => None,
         };
         if self.soft {
-            let over_it = matches!(hit, Some((_, s, _)) if s == Slot::Pop || matches!(s, Slot::Bar(i) if self.shown.panel.as_ref().is_some_and(|p| crate::overlay::grows_from(&p.what) == Some(i))));
+            let over_it = matches!(hit, Some((_, s, _)) if s == Slot::Pop || matches!(s, Slot::Bar(i) if self.shown.panel.as_ref().is_some_and(|p| crate::overlay::grows_from(&self.st, &p.what) == Some(i))));
             match (&windows, self.panel()) {
                 (Some(a), Some(What::Windows(b))) if a == b => self.cancel(Tick::Unhover),
                 // From one app to the next without waiting.
@@ -755,6 +776,7 @@ impl App {
                 let n = self.st.results.len().min(crate::views::start::ROWS);
                 if n > 0 {
                     self.st.selected = (self.st.selected + if k == VK_UP { n - 1 } else { 1 }) % n;
+                    self.st.ring_snap = false;
                     self.dirty |= topic::SEARCH;
                 }
                 return;
@@ -806,7 +828,7 @@ impl App {
         let p = self.shown.menu.as_ref().or(self.shown.panel.as_ref())?;
         let n = self.screens.iter().position(|s| s.m.id == p.monitor)?;
         let slot = [Slot::Menu, Slot::Sheet, Slot::Pop].into_iter().find(|s| self.screens[n].surface(*s).is_some());
-        Some((n, slot.or_else(|| crate::overlay::grows_from(&p.what).map(Slot::Bar))?))
+        Some((n, slot.or_else(|| crate::overlay::grows_from(&self.st, &p.what).map(Slot::Bar))?))
     }
     /// Move the focus along the reading order.
     fn step(&mut self, by: isize) {
@@ -933,7 +955,8 @@ impl App {
                 let hit = self.screens[n].hit(&self.st, x, y).map(|(s, p)| (w, s, p));
                 if hit == over {
                     if let Some((_, slot, place)) = over {
-                        let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, place));
+                        let snap = slot == Slot::Menu;
+                        let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.hover_on(cx, place, snap));
                     }
                 } else {
                     self.point(n, Some((x, y)));
@@ -1016,6 +1039,7 @@ impl App {
         let n = self.st.switch.len();
         if n > 0 {
             self.st.selected = (self.st.selected as isize + by).rem_euclid(n as isize) as usize;
+            self.st.ring_snap = false;
             self.dirty |= topic::VIEW;
         }
     }
@@ -1079,6 +1103,7 @@ impl App {
         });
         if let Some((i, _)) = best {
             self.st.selected = i;
+            self.st.ring_snap = false;
             self.dirty |= topic::VIEW;
         }
     }
@@ -1117,10 +1142,9 @@ impl App {
                 self.at_the_edge(n);
                 let (x, y) = self.screens[n].point(x, y);
                 let on_pill = matches!(self.screens[n].hit(&self.st, x, y), Some((Slot::Bar(Island::Pill), _)));
-                if on_pill && self.shown.panel.is_none() && self.st.cfg.home.stash {
-                    (self.st.tab, self.st.day) = (Tab::Stash, self.st.today());
-                    if let (m, Some(r)) = (self.screens[n].m.id, self.screens[n].island(Island::Pill)) {
-                        self.open_soft(What::Home, m, r);
+                if on_pill && self.shown.panel.is_none() && self.st.cfg.feeds.clipboard {
+                    if let (m, Some(r)) = (self.screens[n].m.id, self.screens[n].island(crate::overlay::clips_island(&self.st)).or_else(|| self.screens[n].island(Island::Pill))) {
+                        self.open(What::Clips, Some(m), Some(r));
                     }
                 }
                 self.cancel(Tick::Unhover);

@@ -50,6 +50,10 @@ impl Carrier {
         scale(&self.visual, start(from.scale), 1.0, on, after)?;
         fade(&self.visual, start(0.0), 1.0, time, after)
     }
+    /// Slide along the edge without leaving the screen: `y` is in physical pixels.
+    pub fn shift(&self, y: f32, on: Option<Spring>) -> Result<()> {
+        go(&self.visual, h!("Offset.Y"), None, y, on, Duration::ZERO)
+    }
     /// Go there and disappear.
     pub fn leave(&self, to: Away, on: Option<Spring>, after: Duration, time: Duration) -> Result<()> {
         self.gone.set(Some(Instant::now() + after + time));

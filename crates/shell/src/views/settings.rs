@@ -100,7 +100,11 @@ impl List<'_, '_, '_> {
         self.card(title, sub, ctl).map(|r| r.inset(ROW_PAD, 0.0))
     }
     fn card(&mut self, title: &str, sub: &str, ctl: f32) -> Option<Rect> {
-        let r = self.a.cut_top(if sub.is_empty() { 50.0 } else { 62.0 }).inset(0.0, 3.0);
+        let text_w = (self.a.w - 2.0 * ROW_PAD - ctl - 14.0).max(40.0);
+        let sub_h = if sub.is_empty() { 0.0 } else { self.ui.p.shared().measure(sub, 12.0, 400, Some(text_w)).1.max(16.0) };
+        let tall = sub_h > 18.0;
+        let h = if sub.is_empty() { 50.0 } else { (48.0 + sub_h).max(62.0) };
+        let r = self.a.cut_top(h).inset(0.0, 3.0);
         if self.dry {
             return None;
         }
@@ -111,8 +115,8 @@ impl List<'_, '_, '_> {
         if sub.is_empty() {
             self.ui.text(title, rect(q.x, q.y, w, q.h), 13.5, 400, c.text);
         } else {
-            self.ui.text(title, rect(q.x, q.y + 9.0, w, 20.0), 13.5, 400, c.text);
-            self.ui.text(sub, rect(q.x, q.y + 29.0, w, 18.0), 12.0, 400, c.faint);
+            self.ui.text(title, rect(q.x, q.y + if tall { 10.0 } else { 9.0 }, w, 20.0), 13.5, 400, c.text);
+            self.ui.para(sub, rect(q.x, q.y + if tall { 30.0 } else { 29.0 }, w, sub_h + 2.0), 12.0, c.faint);
         }
         Some(r)
     }
@@ -124,15 +128,62 @@ impl List<'_, '_, '_> {
             self.ui.toggle(r, ROW_PAD, ROW_RADIUS, on, title, act);
         }
     }
+    fn pills(&mut self, mut x: f32, y: f32, items: &[Pick], widths: &[f32]) {
+        let c = self.ui.c;
+        for ((label, on, act), w) in items.iter().zip(widths) {
+            let r = rect(x, y, *w, 32.0);
+            self.ui.p.fill(r, 16.0, if *on { c.raised } else { c.well });
+            self.ui.center(label, r, 12.5, if *on { 600 } else { 400 }, if *on { c.text } else { c.dim });
+            let s = self.ui.spot(r, label, 16.0, Act::Set(act.clone()));
+            s.role = Role::Radio(*on);
+            x += *w + 8.0;
+        }
+    }
     fn pick(&mut self, title: &str, sub: &str, items: &[Pick]) {
-        let w = items.iter().map(|i| self.ui.p.measure(i.0, 12.5, 600)).fold(0.0, f32::max) + 26.0;
-        let w = (w * items.len() as f32).min((self.a.w - 2.0 * ROW_PAD) * 0.62);
-        let Some(q) = self.row(title, sub, w) else { return };
-        let r = rect(q.right() - w, q.cy() - 17.0, w, 34.0);
-        let v: Vec<_> = items.iter().map(|(l, on, f)| (l.to_string(), *on, Act::Set(f.clone()))).collect();
+        let widths: Vec<f32> = items.iter().map(|i| self.ui.p.measure(i.0, 12.5, 600) + 24.0).collect();
+        let group = widths.iter().sum::<f32>() + 8.0 * items.len().saturating_sub(1) as f32;
+        let row_w = self.a.w - 2.0 * ROW_PAD;
+        let beside = group + 120.0 <= row_w;
+        let text_w = if beside { (row_w - group - 14.0).max(40.0) } else { row_w };
+        let sub_h = if sub.is_empty() {
+            0.0
+        } else {
+            self.ui.p.shared().measure(sub, 12.0, 400, Some(text_w)).1.max(16.0)
+        };
+        let tall = sub_h > 18.0;
+        let h = if !beside {
+            14.0 + 20.0 + if sub.is_empty() { 8.0 } else { sub_h + 10.0 } + 32.0 + 12.0
+        } else if sub.is_empty() {
+            50.0
+        } else {
+            (48.0 + sub_h).max(62.0)
+        };
+        let r = self.a.cut_top(h).inset(0.0, 3.0);
+        if self.dry {
+            return;
+        }
+        let c = self.ui.c;
+        self.ui.p.fill(r, ROW_RADIUS, c.card);
+        let q = r.inset(ROW_PAD, 0.0);
+        if beside {
+            if sub.is_empty() {
+                self.ui.text(title, rect(q.x, q.y, text_w, q.h), 13.5, 400, c.text);
+            } else {
+                self.ui.text(title, rect(q.x, q.y + if tall { 10.0 } else { 9.0 }, text_w, 20.0), 13.5, 400, c.text);
+                self.ui.para(sub, rect(q.x, q.y + if tall { 30.0 } else { 29.0 }, text_w, sub_h + 2.0), 12.0, c.faint);
+            }
+            let from = self.ui.out.spots.len();
+            self.pills(q.right() - group, q.cy() - 16.0, items, &widths);
+            self.ui.out.spots[from..].iter_mut().for_each(|s| s.detail = title.into());
+            return;
+        }
+        self.ui.text(title, rect(q.x, q.y + 10.0, q.w, 20.0), 13.5, 400, c.text);
+        if !sub.is_empty() {
+            self.ui.para(sub, rect(q.x, q.y + 30.0, q.w, sub_h + 2.0), 12.0, c.faint);
+        }
+        let top = q.y + 10.0 + 20.0 + if sub.is_empty() { 8.0 } else { sub_h + 10.0 };
         let from = self.ui.out.spots.len();
-        self.ui.segments(r, &v);
-        // Whoever cannot see the row hears which one it is.
+        self.pills(q.right() - group.min(q.w), top, items, &widths);
         self.ui.out.spots[from..].iter_mut().for_each(|s| s.detail = title.into());
     }
     fn button(&mut self, title: &str, sub: &str, label: &str, act: Act) {
@@ -180,6 +231,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Github => "GitHub",
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
+        Island::Clips => tr("Clipboard"),
     }
 }
 
@@ -189,7 +241,7 @@ fn rows(l: &mut List, p: Page) {
     match p {
         Page::General => {
             l.section(tr("Basics"));
-            l.pick(tr("Language"), "", picks!(cfg.general.language, general.language; tr("Automatic") => Lang::Auto, "English" => Lang::En, "Polski" => Lang::Pl));
+            l.pick(tr("Language"), "", picks!(cfg.general.language, general.language; tr("Automatic") => Lang::Auto, "English" => Lang::En, "Polski" => Lang::Pl, "Русский" => Lang::Ru));
             l.field(tr("What to call you"), "", Field::Name, st.user.split(' ').next().unwrap_or(""));
             l.pick(tr("Size"), "", picks!(cfg.general.size, general.size; tr("Small") => Size::Small, tr("Normal") => Size::Normal, tr("Large") => Size::Large, tr("Larger") => Size::Larger));
             l.pick(tr("Clock"), "", picks!(cfg.general.clock, general.clock; tr("Automatic") => Clock::Auto, "24 h" => Clock::H24, "12 h" => Clock::H12));
@@ -232,7 +284,15 @@ fn rows(l: &mut List, p: Page) {
                 picks!(cfg.bar.hide, bar.hide; tr("Never") => Hide::Never, tr("When in the way") => Hide::Covered, tr("Always") => Hide::Always),
             );
             match cfg.bar.hide {
-                Hide::Never => l.toggle(tr("Keep space for the bar"), tr("Maximised windows end above it"), cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true),
+                Hide::Never => l.pick(
+                    tr("Bar mode"),
+                    if cfg.bar.reserve_space {
+                        tr("A full-width band: maximised windows end above it, the gaps beside the islands stay empty")
+                    } else {
+                        tr("Only the islands take space: the gaps are desktop, maximised windows go under the islands")
+                    },
+                    picks!(cfg.bar.reserve_space, bar.reserve_space; tr("Strip") => true, tr("Floating") => false),
+                ),
                 Hide::Covered => l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume.")),
                 Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
             }
@@ -254,7 +314,6 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("What the pill opens"));
             l.toggle(tr("Music"), "", cfg.home.media, |c| c.home.media ^= true);
             l.toggle(tr("Timer and focus"), "", cfg.home.timer, |c| c.home.timer ^= true);
-            l.toggle(tr("Stash"), tr("Remembers what you copied"), cfg.home.stash, |c| c.home.stash ^= true);
             l.toggle(tr("To do"), "", cfg.home.todo, |c| c.home.todo ^= true);
             l.toggle(tr("Notifications"), "", cfg.home.notifications, |c| c.home.notifications ^= true);
             l.toggle(tr("Calendar"), "", cfg.home.calendar, |c| c.home.calendar ^= true);
@@ -266,7 +325,7 @@ fn rows(l: &mut List, p: Page) {
             l.pick(
                 tr("Search the web with"),
                 "",
-                picks!(cfg.search.engine, search.engine; "Google" => Engine::Google, "DuckDuckGo" => Engine::DuckDuckGo, "Bing" => Engine::Bing, "Brave" => Engine::Brave),
+                picks!(cfg.search.engine, search.engine; "Google" => Engine::Google, "DuckDuckGo" => Engine::DuckDuckGo, "Bing" => Engine::Bing, "Brave" => Engine::Brave, "Yandex" => Engine::Yandex),
             );
             l.toggle(tr("Find files"), tr("Uses the index Windows already keeps"), cfg.search.files, |c| c.search.files ^= true);
             l.section(tr("Start"));
@@ -282,12 +341,26 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("For how long"), "", picks!(cfg.alerts.seconds, alerts.seconds; "4 s" => 4, "6 s" => 6, "10 s" => 10, "20 s" => 20));
             l.toggle(tr("Offer login codes"), tr("A code from a message is one click from the clipboard"), cfg.alerts.codes, |c| c.alerts.codes ^= true);
             l.toggle(tr("Screenshots"), tr("They wait in the pill for a moment, to be dragged where you need them"), cfg.alerts.shots, |c| c.alerts.shots ^= true);
-            l.section("T3 Code");
+            let (t3, cursor) = (smooth_platform::agents::present() || st.t3().is_some(), smooth_platform::cursor::present() || st.cursor().is_some());
+            l.section(if cursor && !t3 { "Cursor" } else { "T3 Code" });
             l.pick(
                 tr("Agents"),
-                if st.found.t3.is_some() { tr("The pill tells, a click opens the thread") } else { tr("T3 Code is not on this computer") },
+                match (t3, cursor && cfg.alerts.cursor) {
+                    (true, true) => tr("The pill tells. T3 Code opens the thread, Cursor comes forward"),
+                    (false, true) => tr("The pill tells, a click opens Cursor"),
+                    (true, false) => tr("The pill tells, a click opens the thread"),
+                    (false, false) => tr("T3 Code or Cursor is not on this computer"),
+                },
                 picks!(cfg.alerts.agents, alerts.agents; tr("Off") => Agents::Off, tr("When needed") => Agents::Needed, tr("Also when done") => Agents::All),
             );
+            if cursor {
+                l.toggle(
+                    tr("Watch Cursor agents"),
+                    tr("Only the name and state on this computer. Messages are not read and nothing is sent."),
+                    cfg.alerts.cursor,
+                    |c| c.alerts.cursor ^= true,
+                );
+            }
             l.section(tr("From other programs"));
             for id in &cfg.alerts.muted {
                 let k = id.clone();
@@ -334,7 +407,17 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Where the numbers come from"));
             match st.found.t3 {
                 Some(n) => {
-                    let sub = format!("{} {}", tr("Found:"), plural(n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"]));
+                    let sub = format!(
+                        "{} {}",
+                        tr("Found:"),
+                        plural(
+                            n as u64,
+                            "account with limits",
+                            "accounts with limits",
+                            ["konto z limitami", "konta z limitami", "kont z limitami"],
+                            ["аккаунт с лимитами", "аккаунта с лимитами", "аккаунтов с лимитами"]
+                        )
+                    );
                     l.toggle("T3 Code", &sub, cfg.ai.t3, |c| c.ai.t3 ^= true)
                 }
                 None => {
@@ -351,7 +434,13 @@ fn rows(l: &mut List, p: Page) {
                 let name = if s.starts_with("https://") { short_url(s) } else { smooth_platform::util::file_stem(s) };
                 let sub = match st.found.own.get(i) {
                     Some(0) => tr("No limits in there").to_string(),
-                    Some(n) => plural(*n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"]),
+                    Some(n) => plural(
+                        *n as u64,
+                        "account with limits",
+                        "accounts with limits",
+                        ["konto z limitami", "konta z limitami", "kont z limitami"],
+                        ["аккаунт с лимитами", "аккаунта с лимитами", "аккаунтов с лимитами"],
+                    ),
                     None => String::new(),
                 };
                 let gone = s.clone();
@@ -418,6 +507,7 @@ fn rows(l: &mut List, p: Page) {
         Page::Privacy => {
             l.section(tr("What stays here"));
             l.note(tr("There is no account and no tracking. Notes, codes, clipboard and screen time live in one folder on this PC and are never sent anywhere."));
+            l.note(tr("Cursor is read only if you switch it on: the name and state of a session, never the messages."));
             l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
             l.section(tr("What goes online"));
             l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
@@ -425,18 +515,8 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::About => {
             l.section(smooth_core::APP);
-            let u = &st.update;
-            let title = format!("{} {}", tr("Version"), Version::own());
-            let last = || u.looked.map_or(String::new(), |t| format!("{} {}", tr("looked at"), st.clock(minutes(t))));
-            match (&u.stage, u.newer()) {
-                (Stage::Fetching(_) | Stage::Ready, _) => drop(l.row(&title, tr("Fetching the new version"), 0.0)),
-                (_, Some(r)) => l.button(&title, &tr("Smooth {} is here").replace("{}", &r.version.to_string()), tr("See what is new"), Act::Open(What::Update)),
-                (Stage::Looking, _) => drop(l.row(&title, tr("Looking for a new version…"), 0.0)),
-                (Stage::Failed(e), _) => l.button(&title, e, tr("Look again"), Act::LookForUpdate),
-                (Stage::Rest, None) if u.looked.is_some() => l.button(&title, &format!("{} · {}", tr("This is the newest version"), last()), tr("Look again"), Act::LookForUpdate),
-                (Stage::Rest, None) => l.button(&title, "", tr("Look for a new one"), Act::LookForUpdate),
-            }
-            l.toggle(tr("Look for new versions"), tr("Asks GitHub a few times a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
+            let title = format!("{} {}", tr("Version"), Version::own_label());
+            l.button(&title, tr("This is the newest version"), tr("See what is new"), Act::Open(What::Update));
             l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
             l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
         }
@@ -449,9 +529,10 @@ const EXAMPLE: &str = r#"{"name": "Budget", "windows": [{"label": "Tokens", "use
 fn accent(l: &mut List) {
     let st = l.ui.st;
     let cur = st.cfg.look.accent.clone();
-    let Some(q) = l.row(tr("Accent"), tr("Automatic follows the wallpaper"), 290.0) else { return };
+    let Some(q) = l.row(tr("Accent"), tr("Automatic follows the wallpaper"), 324.0) else { return };
     let c = l.ui.c;
-    let choices = ["", "#7aa2f7", "#a78bfa", "#f472b6", "#fb7185", "#fb923c", "#facc15", "#4ade80", "#2dd4bf"];
+    // Pure red sits apart from the rose swatch: #ff0000, not a pink shade.
+    let choices = ["", "#7aa2f7", "#a78bfa", "#f472b6", "#fb7185", "#ff0000", "#fb923c", "#facc15", "#4ade80", "#2dd4bf"];
     let mut x = q.right();
     for hex in choices.iter().rev() {
         let r = rect(x - 28.0, q.cy() - 13.0, 26.0, 26.0);

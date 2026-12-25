@@ -11,17 +11,76 @@ use smooth_platform::wins::Win;
 
 const PAD: f32 = 18.0;
 const TOP: usize = 6;
-/// One window among those of an app.
-pub const PREVIEW: (f32, f32) = (230.0, 170.0);
+/// The largest picture of a window. The card then follows the window's own shape.
+const SHOT: (f32, f32) = (280.0, 200.0);
+const EDGE: f32 = 12.0;
+const GAP: f32 = 8.0;
+
+/// Card size for one window: title above, picture fitted inside `SHOT`.
+pub fn tile_px(ww: i32, hh: i32) -> (f32, f32) {
+    let (ww, hh) = if ww > 0 && hh > 0 { (ww as f32, hh as f32) } else { (16.0, 10.0) };
+    let k = (SHOT.0 / ww).min(SHOT.1 / hh);
+    let (mut sw, mut sh) = (ww * k, hh * k);
+    if sw < 96.0 {
+        let s = 96.0 / sw;
+        sw *= s;
+        sh *= s;
+    }
+    if sh < 54.0 {
+        let s = 54.0 / sh;
+        sw *= s;
+        sh *= s;
+    }
+    if sw > SHOT.0 {
+        let s = SHOT.0 / sw;
+        sw *= s;
+        sh *= s;
+    }
+    if sh > SHOT.1 {
+        let s = SHOT.1 / sh;
+        sw *= s;
+        sh *= s;
+    }
+    (sw.round() + 16.0, sh.round() + 42.0)
+}
+pub fn tile(w: &Win) -> (f32, f32) {
+    tile_px(w.w, w.h)
+}
+
+fn placed(list: &[&Win], max_w: f32) -> (Vec<Rect>, f32, f32) {
+    let mut x = EDGE;
+    let mut y = EDGE;
+    let mut row_h: f32 = 0.0;
+    let mut right = EDGE;
+    let mut out = Vec::new();
+    for w in list {
+        let (tw, th) = tile(w);
+        if x > EDGE && x + tw > max_w - EDGE {
+            x = EDGE;
+            y += row_h + GAP;
+            row_h = 0.0;
+        }
+        out.push(rect(x, y, tw, th));
+        x += tw + GAP;
+        right = right.max(x - GAP);
+        row_h = row_h.max(th);
+    }
+    let h = if list.is_empty() { EDGE * 2.0 + 42.0 + 54.0 } else { y + row_h + EDGE };
+    (out, (right + EDGE).max(160.0), h)
+}
+
+pub fn carried(st: &State, hwnd: isize) -> (f32, f32) {
+    st.wins.iter().find(|w| w.hwnd == hwnd).map(tile).unwrap_or((SHOT.0 + 16.0, SHOT.1 + 42.0))
+}
 
 pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
     let max = ctx.h - 90.0;
     match w {
         What::Weather => (400.0, 376.0),
         What::Windows(id) => {
-            let n = windows(st, id).len().max(1);
-            let cols = n.min(4) as f32;
-            (cols * 236.0 + 20.0, (n.div_ceil(4) as f32 * 176.0 + 20.0).min(max))
+            let list = windows(st, id);
+            let (_, w, h) = placed(&list, (ctx.w - 48.0).max(200.0));
+            (w, h.min(max))
         }
         What::Widget(i) => match i {
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
@@ -177,7 +236,7 @@ fn big(ui: &mut Ui, a: &mut Rect, v: f32, what: &str) {
 fn share(v: f32) -> String {
     let p = v * 100.0;
     let s = if p < 9.95 { format!("{p:.1}%") } else { format!("{p:.0}%") };
-    if smooth_core::i18n::polish() {
+    if smooth_core::i18n::comma() {
         s.replace('.', ",")
     } else {
         s
@@ -208,7 +267,11 @@ fn weather(ui: &mut Ui, mut a: Rect) {
     ui.right(sky_name(w.sky), rect(h.x, h.y + 32.0, h.w, 18.0), 12.5, 400, c.dim);
     a.cut_top(8.0);
     let row = a.cut_top(24.0).columns(3, 4.0);
-    for (r, (l, v)) in row.into_iter().zip([(tr("Feels like"), degrees(st, w.feels)), (tr("Wind"), format!("{:.0} km/h", w.wind)), (tr("Humidity"), format!("{:.0}%", w.humidity))]) {
+    for (r, (l, v)) in row.into_iter().zip([
+        (tr("Feels like"), degrees(st, w.feels)),
+        (tr("Wind"), format!("{:.0} {}", w.wind, if smooth_core::i18n::russian() { "км/ч" } else { "km/h" })),
+        (tr("Humidity"), format!("{:.0}%", w.humidity)),
+    ]) {
         let lw = ui.p.measure(l, 12.0, 400) + 5.0;
         ui.text(l, r, 12.0, 400, c.faint);
         ui.text(&v, rect(r.x + lw, r.y, r.w - lw, r.h), 12.0, 600, c.dim);
@@ -354,7 +417,13 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
     }
     if p.spare > 0 {
         ui.text(
-            &plural(p.spare as u64, "reset left to use", "resets left to use", ["reset do wykorzystania", "resety do wykorzystania", "resetów do wykorzystania"]),
+            &plural(
+                p.spare as u64,
+                "reset left to use",
+                "resets left to use",
+                ["reset do wykorzystania", "resety do wykorzystania", "resetów do wykorzystania"],
+                ["сброс в запасе", "сброса в запасе", "сбросов в запасе"],
+            ),
             q.cut_top(LINE),
             12.0,
             400,
@@ -462,8 +531,8 @@ fn screen(ui: &mut Ui, mut a: Rect) {
 fn app_windows(ui: &mut Ui, id: &str) {
     let (st, c) = (ui.st, ui.c);
     let list = windows(st, id);
-    for (n, w) in list.iter().enumerate() {
-        let r = rect(13.0 + (n % 4) as f32 * 236.0, 13.0 + (n / 4) as f32 * 176.0, PREVIEW.0, PREVIEW.1);
+    let (places, _, _) = placed(&list, ui.p.area().w);
+    for (w, r) in list.iter().zip(places) {
         let on = w.hwnd == st.active;
         if on {
             ui.p.fill(r, 15.0, c.accent.alpha(0.18));

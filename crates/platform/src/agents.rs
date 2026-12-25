@@ -10,6 +10,11 @@ use std::time::SystemTime;
 pub fn root() -> Option<PathBuf> {
     std::env::var_os("T3CODE_HOME").map(PathBuf::from).or_else(|| Some(PathBuf::from(std::env::var_os("USERPROFILE")?).join(".t3")))
 }
+
+/// T3 Code has its database here.
+pub fn present() -> bool {
+    root().is_some_and(|r| database(&r).is_file())
+}
 fn database(root: &Path) -> PathBuf {
     root.join(r"userdata\statev2.sqlite")
 }
