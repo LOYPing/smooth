@@ -23,6 +23,10 @@ impl Version {
     pub fn own() -> Version {
         Version::parse(env!("CARGO_PKG_VERSION")).unwrap_or_default()
     }
+    /// What the user sees: the number and the mark of this local build.
+    pub fn own_label() -> String {
+        format!("{} YW+Grok", Self::own())
+    }
 }
 impl fmt::Display for Version {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
@@ -75,8 +79,34 @@ pub fn read(json: &str) -> Option<Release> {
     (ours && whole).then_some(r)
 }
 
+/// The notes of one version from `CHANGELOG.md`.
+pub fn own_notes() -> Vec<Note> {
+    section(include_str!("../../../CHANGELOG.md"), Version::own())
+}
+
+/// The Markdown of one `##` section, without the older versions under it.
+pub fn section(md: &str, version: Version) -> Vec<Note> {
+    let want = format!("## {version}");
+    let mut take = false;
+    let mut body = String::new();
+    for line in md.lines() {
+        if line.starts_with("## ") {
+            if take {
+                break;
+            }
+            take = line.trim() == want;
+            continue;
+        }
+        if take {
+            body.push_str(line);
+            body.push('\n');
+        }
+    }
+    notes(&body)
+}
+
 /// The Markdown of a release as plain lines.
-fn notes(md: &str) -> Vec<Note> {
+pub fn notes(md: &str) -> Vec<Note> {
     let mut v: Vec<Note> = vec![];
     // Whether the next line still belongs to the last one.
     let mut on = false;
@@ -183,6 +213,9 @@ mod tests {
         assert_eq!((r.version, r.size), (Version(0, 3, 0), 3_000_000));
         assert!(r.sum.starts_with("ba7816bf"));
         assert_eq!(r.notes, [Note::Head("New".into()), Note::Item("Updates from the program itself, with notes".into()), Note::Item("Second".into()), Note::Text("Thanks!".into())]);
+        let own = own_notes();
+        assert!(own.iter().any(|n| matches!(n, Note::Item(t) if t.contains("русский") || t.contains("Russian"))));
+        assert!(!own.iter().any(|n| matches!(n, Note::Item(t) if t.contains("Maximized windows"))));
     }
     /// Whatever cannot be checked, or comes from somewhere else, is not offered.
     #[test]

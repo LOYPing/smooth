@@ -60,7 +60,7 @@ pub enum Msg {
     Fetched(f32),
     /// It is in place, or what went wrong.
     Updated(Result<(), String>),
-    /// The threads of T3 Code, if they could be read.
+    /// The threads of T3 Code and Cursor, if they could be read.
     Agents(Option<Vec<Agent>>),
     /// A small picture of the desktop, its colour, and blurred ones for glass, by screen.
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
@@ -306,7 +306,11 @@ pub fn weather(link: &Link, t: &Town) {
     thread("weather", move || link.send(Msg::Weather(os::web::get(&url).ok().and_then(|j| feeds::weather(&j)))));
 }
 pub fn towns(link: &Link, name: &str) {
-    let lang = if smooth_core::i18n::polish() { "pl" } else { "en" };
+    let lang = match smooth_core::i18n::tongue() {
+        smooth_core::i18n::Tongue::Pl => "pl",
+        smooth_core::i18n::Tongue::Ru => "ru",
+        smooth_core::i18n::Tongue::En => "en",
+    };
     let url = format!("https://geocoding-api.open-meteo.com/v1/search?count=6&language={lang}&name={}", smooth_core::search::encode(name));
     let link = link.clone();
     thread("towns", move || link.send(Msg::Towns(os::web::get(&url).map(|j| feeds::towns(&j)).unwrap_or_default())));
@@ -373,11 +377,26 @@ fn t3_files() -> Option<Vec<PathBuf>> {
     v.sort();
     Some(v)
 }
-pub fn agents(link: &Link) {
+fn later_stamp(a: Option<(u64, std::time::SystemTime)>, b: Option<(u64, std::time::SystemTime)>) -> Option<(u64, std::time::SystemTime)> {
+    match (a, b) {
+        (None, x) | (x, None) => x,
+        (Some(x), Some(y)) => Some((x.0.wrapping_add(y.0), x.1.max(y.1))),
+    }
+}
+/// When T3 Code or Cursor last wrote something the agents list cares about.
+pub fn agents_stamp(cursor: bool) -> Option<(u64, std::time::SystemTime)> {
+    later_stamp(os::agents::root().and_then(|r| os::agents::stamp(&r)), cursor.then(os::cursor::stamp).flatten())
+}
+pub fn agents(link: &Link, cursor: bool) {
     let link = link.clone();
     thread("agents", move || {
-        let rows = os::agents::root().and_then(|r| os::agents::read(&r));
-        link.send(Msg::Agents(rows.map(|r| smooth_core::agents::agents(&r))));
+        let t3 = os::agents::root().and_then(|r| os::agents::read(&r)).map(|r| smooth_core::agents::agents(&r));
+        let cursor = cursor.then(os::cursor::read).flatten().map(|r| smooth_core::agents::cursor_agents(&r));
+        let now = match (t3, cursor) {
+            (None, None) => None,
+            (a, b) => Some(a.into_iter().flatten().chain(b.into_iter().flatten()).collect()),
+        };
+        link.send(Msg::Agents(now));
     });
 }
 /// Reads the limits the tools left on this computer, and whatever else the settings name.

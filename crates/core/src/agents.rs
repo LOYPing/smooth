@@ -1,6 +1,9 @@
-//! What the agents of T3 Code are doing, worked out from its own records.
+//! What the agents of T3 Code and Cursor are doing, worked out from their own records.
 use crate::config::Agents;
 use serde_json::Value;
+
+/// Prefix that marks a Cursor session, so a click does not open T3 Code.
+pub const CURSOR: &str = "cursor:";
 
 /// One thread the way T3 Code keeps it. What does not apply is empty.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -54,6 +57,52 @@ pub struct Agent {
     pub project: String,
     pub run: String,
     pub phase: Phase,
+}
+
+/// One Cursor session, from titles and flags only.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CursorRow {
+    pub id: String,
+    pub title: String,
+    pub project: String,
+    /// Changes when the session moves, so a second finish is news.
+    pub run: String,
+    pub running: bool,
+    pub unread: bool,
+    pub blocking: bool,
+    pub plan: bool,
+}
+
+pub fn cursor_id(id: &str) -> bool {
+    id.starts_with(CURSOR)
+}
+
+fn cursor_phase(r: &CursorRow) -> Phase {
+    if r.blocking {
+        Phase::Approval
+    } else if r.plan {
+        Phase::Question
+    } else if r.running {
+        Phase::Working
+    } else if r.unread {
+        Phase::Done
+    } else {
+        Phase::Idle
+    }
+}
+
+/// Cursor sessions the user started. Helpers stay out of the list.
+pub fn cursor_agents(rows: &[CursorRow]) -> Vec<Agent> {
+    rows.iter()
+        .filter(|r| !r.title.trim().is_empty())
+        .map(|r| Agent {
+            id: format!("{CURSOR}{}", r.id),
+            title: r.title.trim().into(),
+            project: r.project.clone(),
+            run: r.run.clone(),
+            phase: cursor_phase(r),
+        })
+        .collect()
 }
 
 /// The same rules T3 Code itself goes by.
@@ -169,5 +218,27 @@ mod tests {
         assert_eq!(phases(&v("running", "1"), &asks), [Phase::Question]);
         assert_eq!(phases(&asks, &asks), []);
         assert!(!Phase::Done.wanted(Agents::Needed) && Phase::Done.wanted(Agents::All) && !Phase::Question.wanted(Agents::Off));
+    }
+    #[test]
+    fn cursor_flags_become_phases() {
+        let row = |running, unread, blocking, plan| CursorRow {
+            id: "s".into(),
+            title: " Chat ".into(),
+            project: "smooth".into(),
+            run: "1".into(),
+            running,
+            unread,
+            blocking,
+            plan,
+        };
+        let phase = |r: CursorRow| cursor_agents(&[r])[0].phase;
+        assert_eq!(phase(row(true, false, false, false)), Phase::Working);
+        assert_eq!(phase(row(false, true, false, false)), Phase::Done);
+        assert_eq!(phase(row(true, false, true, false)), Phase::Approval);
+        assert_eq!(phase(row(true, false, false, true)), Phase::Question);
+        assert_eq!(phase(row(false, false, false, false)), Phase::Idle);
+        let agents = cursor_agents(&[row(true, false, false, false), CursorRow { title: "  ".into(), ..row(true, false, false, false) }]);
+        assert_eq!((agents.len(), agents[0].id.as_str(), agents[0].title.as_str()), (1, "cursor:s", "Chat"));
+        assert!(cursor_id(&agents[0].id) && !cursor_id("s"));
     }
 }

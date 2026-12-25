@@ -124,11 +124,12 @@ impl Body {
         match self.out.ring {
             Some((r, q)) => {
                 if self.ring.is_none() {
-                    let f = Frame::new(cx.gfx, (self.area.w * k, self.total * k), (2.0 * k).round(), cx.st.pal.accent)?;
+                    let f = Frame::new(cx.gfx, (self.area.w * k, self.total * k), (1.25 * k).round().max(1.0), cx.st.pal.accent)?;
                     kids.InsertAtTop(&f.visual)?;
                     self.ring = Some(f);
                 }
-                self.ring.as_ref().unwrap().go(px(r, k), q * k, cx.motion.follow(), Duration::ZERO)?;
+                let spring = (!cx.st.ring_snap).then(|| cx.motion.ring()).flatten();
+                self.ring.as_ref().unwrap().go(px(r, k), q * k, spring, Duration::ZERO)?;
             }
             None => {
                 if let Some(f) = self.ring.take() {
@@ -358,11 +359,12 @@ impl Page {
         match self.out.ring {
             Some((r, q)) => {
                 if self.ring.is_none() {
-                    let f = Frame::new(cx.gfx, area, (2.0 * k).round(), pal.accent)?;
+                    let f = Frame::new(cx.gfx, area, (1.25 * k).round().max(1.0), pal.accent)?;
                     kids.InsertAtTop(&f.visual)?;
                     self.ring = Some(f);
                 }
-                self.ring.as_ref().unwrap().go(px(r, k), q * k, cx.motion.follow(), Duration::ZERO)?;
+                let spring = (!cx.st.ring_snap).then(|| cx.motion.ring()).flatten();
+                self.ring.as_ref().unwrap().go(px(r, k), q * k, spring, Duration::ZERO)?;
             }
             None => {
                 if let Some(f) = self.ring.take() {
@@ -486,7 +488,8 @@ impl Page {
                     if fresh && s.magnify {
                         holder.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: self.ground(cx, r.h), Z: 0.0 })?;
                         if cx.st.cfg.bar.magnify && !cx.motion.reduced {
-                            cx.lens.attach(&holder.cast()?, 92.0 * k, GROWTH)?;
+                            // Only the icon under the pointer grows; neighbours stay as they are.
+                            cx.lens.attach(&holder.cast()?, 28.0 * k, GROWTH)?;
                         }
                     }
                     if self.held.as_deref() != Some(&s.key) {
@@ -657,9 +660,14 @@ impl Page {
     }
 
     pub fn hover(&mut self, cx: &Cx, p: Option<Place>) -> Result<()> {
+        self.hover_on(cx, p, false)
+    }
+
+    /// `snap`: the highlight stands on the place at once. Menus use it, so a row does not chase the pointer.
+    pub fn hover_on(&mut self, cx: &Cx, p: Option<Place>, snap: bool) -> Result<()> {
         let k = cx.scale;
         let glow = p.and_then(|p| self.spot(p).and_then(|s| Some((p, s.r, s.glow?))));
-        let (time, spring) = (cx.motion.content_in().mul_f32(0.6), cx.motion.feedback());
+        let (time, spring) = (cx.motion.content_in().mul_f32(0.6), if snap { None } else { cx.motion.feedback() });
         // Within a list the highlight slides, across the page it does not.
         let near = |f: &Frame, r: Rect| {
             spring.filter(|_| {
@@ -816,7 +824,7 @@ impl Surface {
             let mut next = Page::new(cx, &self.glass)?;
             // The selection frame crosses over from the old page.
             if let Some(at) = ring {
-                let f = Frame::new(cx.gfx, (px(r, cx.scale).w, px(r, cx.scale).h), (2.0 * cx.scale).round(), cx.st.pal.accent)?;
+                let f = Frame::new(cx.gfx, (px(r, cx.scale).w, px(r, cx.scale).h), (1.25 * cx.scale).round().max(1.0), cx.st.pal.accent)?;
                 f.go(at, 12.0 * cx.scale, None, Duration::ZERO)?;
                 next.root.Children()?.InsertAtTop(&f.visual)?;
                 next.size = px(r, cx.scale);

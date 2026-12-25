@@ -31,6 +31,9 @@ pub struct Win {
     pub pid: u32,
     pub minimized: bool,
     pub monitor: isize,
+    /// Visible size, without the invisible edges.
+    pub w: i32,
+    pub h: i32,
 }
 
 #[derive(Clone)]
@@ -148,12 +151,25 @@ impl Lister {
                 }
                 let o = owners.entry(id(h)).or_insert_with(|| owner_of(h)).clone();
                 let monitor = unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST).0 as isize };
-                Some(Win { hwnd: id(h), title: t, aumid: o.aumid, exe: o.exe, pid: o.pid, minimized: unsafe { IsIconic(h).as_bool() }, monitor })
+                let (w, hgt) = frame_size(id(h));
+                Some(Win { hwnd: id(h), title: t, aumid: o.aumid, exe: o.exe, pid: o.pid, minimized: unsafe { IsIconic(h).as_bool() }, monitor, w, h: hgt })
             })
             .collect();
         let live: std::collections::HashSet<isize> = out.iter().map(|w| w.hwnd).collect();
         owners.retain(|h, _| live.contains(h));
         out
+    }
+}
+
+/// Width and height of what is actually drawn, not the grab edges.
+pub fn frame_size(h: isize) -> (i32, i32) {
+    unsafe {
+        let w = hwnd(h);
+        let mut q = RECT::default();
+        if DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).is_err() && GetWindowRect(w, &mut q).is_err() {
+            return (0, 0);
+        }
+        ((q.right - q.left).max(0), (q.bottom - q.top).max(0))
     }
 }
 

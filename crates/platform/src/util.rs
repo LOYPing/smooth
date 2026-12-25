@@ -143,6 +143,7 @@ pub struct SystemLook {
     pub animations: bool,
     pub h24: bool,
     pub polish: bool,
+    pub russian: bool,
     /// The accent colour of Windows as `0xrrggbb`. Programs with moving wallpapers can keep it in step with the picture.
     pub accent: Option<u32>,
 }
@@ -160,6 +161,7 @@ pub fn system_look() -> SystemLook {
             animations: anim.as_bool(),
             h24,
             polish: windows::Win32::Globalization::GetUserDefaultUILanguage() & 0x3ff == 0x15 || text(&lang).starts_with("pl"),
+            russian: windows::Win32::Globalization::GetUserDefaultUILanguage() & 0x3ff == 0x19 || text(&lang).starts_with("ru"),
             // Kept as 0xaabbggrr.
             accent: reg_u32(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\DWM", "AccentColor").map(|c| c.swap_bytes() >> 8),
         }
@@ -223,6 +225,45 @@ pub fn monitor_at(x: i32, y: i32) -> isize {
     unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST).0 as isize }
 }
 
+/// The program Windows uses for https links.
+pub fn default_browser() -> Option<PathBuf> {
+    assoc_browser().or_else(registry_browser)
+}
+fn assoc_browser() -> Option<PathBuf> {
+    unsafe {
+        let mut len = 0u32;
+        let _ = AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_EXECUTABLE, w!("https"), PCWSTR::null(), None, &mut len);
+        if len == 0 {
+            return None;
+        }
+        let mut buf = vec![0u16; len as usize];
+        AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_EXECUTABLE, w!("https"), PCWSTR::null(), Some(PWSTR(buf.as_mut_ptr())), &mut len).ok().ok()?;
+        let path = text(&buf);
+        (!path.is_empty()).then(|| PathBuf::from(path))
+    }
+}
+fn registry_browser() -> Option<PathBuf> {
+    let prog = reg_text(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice", "ProgId")?;
+    let cmd = reg_text(windows::Win32::System::Registry::HKEY_CLASSES_ROOT, &format!(r"{prog}\shell\open\command"), "")?;
+    let exe = if let Some(rest) = cmd.strip_prefix('"') { rest.split('"').next()? } else { cmd.split_whitespace().next()? };
+    let path = PathBuf::from(exe);
+    path.is_file().then_some(path)
+}
+/// Open a web address in the default browser, in a new tab when the browser can do that.
+pub fn open_browser(url: &str) -> bool {
+    if let Some(exe) = default_browser() {
+        let name = exe.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+        let args = if name.contains("firefox") || name.contains("librewolf") {
+            format!("-new-tab \"{url}\"")
+        } else {
+            format!("--new-tab \"{url}\"")
+        };
+        if run(&exe.to_string_lossy(), &args, false) {
+            return true;
+        }
+    }
+    open(url)
+}
 /// Open anything the shell can open: a path, a link, `ms-settings:` pages.
 pub fn open(target: &str) -> bool {
     run(target, "", false)

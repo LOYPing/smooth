@@ -61,6 +61,48 @@ impl Thumbs {
         }
         self.tree.as_ref()
     }
+    pub fn live(&self) -> bool {
+        !self.shown.is_empty()
+    }
+    /// The same windows, whatever place they have now.
+    pub fn same(&self, list: &[(isize, Rect)]) -> bool {
+        self.shown.len() == list.len() && self.shown.iter().zip(list).all(|(p, (h, _))| p.source == *h)
+    }
+    /// Same opening as the glass: from the same point, with the same fade and scale.
+    pub fn pop_in(&mut self, center: (f32, f32), time: std::time::Duration) {
+        let Some(host) = self.tree().map(|t| t.host.clone()) else { return };
+        if let Ok(v) = host.cast::<windows::UI::Composition::Visual>() {
+            let _ = v.SetCenterPoint(windows_numerics::Vector3 { X: center.0, Y: center.1, Z: 0.0 });
+        }
+        let _ = crate::glass::fade(&host, Some(0.0), 1.0, time, std::time::Duration::ZERO);
+        let _ = crate::glass::zoom(&host, Some(0.93), 1.0, time);
+    }
+    /// Same closing as the glass.
+    pub fn pop_out(&mut self, time: std::time::Duration) {
+        let Some(host) = self.tree().map(|t| t.host.clone()) else { return };
+        let _ = crate::glass::fade(&host, None, 0.0, time, std::time::Duration::ZERO);
+        let _ = crate::glass::zoom(&host, None, 0.96, time);
+    }
+    /// The pictures sit above the glass, so they fade on their own.
+    pub fn fade(&mut self, from: Option<f32>, to: f32, time: std::time::Duration) {
+        let host = self.tree().map(|t| t.host.clone());
+        if let Some(host) = host {
+            let _ = crate::glass::fade(&host, from, to, time, std::time::Duration::ZERO);
+        }
+        for pic in &self.shown {
+            if pic.page.is_none() {
+                unsafe {
+                    let props = DWM_THUMBNAIL_PROPERTIES {
+                        dwFlags: DWM_TNP_VISIBLE | DWM_TNP_OPACITY,
+                        opacity: (to * 255.0).round() as u8,
+                        fVisible: true.into(),
+                        ..Default::default()
+                    };
+                    let _ = DwmUpdateThumbnailProperties(pic.id, &props);
+                }
+            }
+        }
+    }
     /// Show exactly these windows at these places, in pixels of our window. Each is fitted inside its place.
     pub fn show(&mut self, list: &[(isize, Rect)], radius: f32) {
         if self.shown.len() == list.len() && self.shown.iter().zip(list).all(|(a, b)| a.source == b.0 && a.at == b.1) {
@@ -118,7 +160,7 @@ impl Thumbs {
                 return None;
             }
             let (w, h) = (size.cx as f32, size.cy as f32);
-            let k = (at.w / w).min(at.h / h).min(1.0);
+            let k = (at.w / w).min(at.h / h);
             let q = at.center((w * k).round(), (h * k).round());
             let q = rect(q.x.round(), q.y.round(), q.w, q.h);
             let whole = RECT { left: 0, top: 0, right: size.cx, bottom: size.cy };

@@ -98,6 +98,7 @@ fn detail(st: &State, i: Island) -> String {
             what + &all.join(", ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
+        Island::Clips => st.stash.items.len().to_string(),
         _ => String::new(),
     }
 }
@@ -120,7 +121,16 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             }
             Pill::Agents => match st.busy_agents()[..] {
                 [a] => (format!("{}: {}", a.title, doing(a.phase)), Act::Agent(a.id.clone())),
-                _ => ("T3 Code".into(), st.t3().map_or(Act::Toggle(What::Home), |a| Act::App(a.id.clone()))),
+                _ => {
+                    let list = st.busy_agents();
+                    let cursor = list.iter().any(|a| smooth_core::agents::cursor_id(&a.id));
+                    let t3 = list.iter().any(|a| !smooth_core::agents::cursor_id(&a.id));
+                    match (t3, cursor) {
+                        (true, false) => ("T3 Code".into(), st.t3().map_or(Act::Toggle(What::Home), |a| Act::App(a.id.clone()))),
+                        (false, true) => ("Cursor".into(), st.cursor().map_or(Act::Toggle(What::Home), |a| Act::App(a.id.clone()))),
+                        _ => (tr("Agents").into(), Act::Toggle(What::Home)),
+                    }
+                }
             },
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
             Pill::Code => (format!("{}: {}", tr("Copy"), st.code.as_ref()?.digits), Act::CopyCode),
@@ -135,6 +145,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
+        Island::Clips => Some((tr("Clipboard").to_string(), Act::Toggle(What::Clips))),
         Island::Status | Island::Apps | Island::Tray => None,
     }
 }
@@ -434,6 +445,11 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.gap(5.0);
             return;
         }
+        Island::Clips => {
+            f.icon(g::STASH, 15.0, c.dim);
+            f.gap(7.0);
+            f.sized(&st.stash.items.len().to_string(), "88", 13.0, 600, c.text);
+        }
         _ => {}
     }
     f.gap(14.0);
@@ -468,7 +484,11 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             let name = st.app_name(&t.id);
             let on = t.windows.contains(&st.active);
             let alert = st.alert(t);
-            let open = if t.windows.is_empty() { String::new() } else { format!(", {}", plural(t.windows.len() as u64, "window", "windows", ["okno", "okna", "okien"])) };
+            let open = if t.windows.is_empty() {
+                String::new()
+            } else {
+                format!(", {}", plural(t.windows.len() as u64, "window", "windows", ["okno", "okna", "okien"], ["окно", "окна", "окон"]))
+            };
             let s = ui.spot(r.center(38.0, 34.0), &format!("{name}{open}"), 11.0, Act::App(t.id.clone()));
             s.alt = Act::Open(What::Menu(Menu::App(t.id.clone())));
             s.tip = Some(name.clone());
@@ -561,16 +581,22 @@ fn pill(f: &mut Flow, st: &State) {
             let Some(a) = list.first() else { return };
             let waits = a.phase.waits();
             f.gap(11.0);
-            f.add(26.0, |ui, r| match st.t3() {
-                Some(a) => ui.picture(&IconRef::App(a.id.clone()), r.center(26.0, 26.0)),
+            f.add(26.0, |ui, r| match st.agent_app(&a.id) {
+                Some(app) => ui.picture(&IconRef::App(app.id.clone()), r.center(26.0, 26.0)),
                 None => ui.p.icon(g::CODE, r, 16.0, c.dim),
             });
             f.gap(10.0);
             let n = list.len() as u64;
             let title = match n {
                 1 => a.title.clone(),
-                _ if waits => plural(n, "agent waits for you", "agents wait for you", ["agent czeka na Ciebie", "agenci czekają na Ciebie", "agentów czeka na Ciebie"]),
-                _ => plural(n, "agent at work", "agents at work", ["agent pracuje", "agenci pracują", "agentów pracuje"]),
+                _ if waits => plural(
+                    n,
+                    "agent waits for you",
+                    "agents wait for you",
+                    ["agent czeka na Ciebie", "agenci czekają na Ciebie", "agentów czeka na Ciebie"],
+                    ["агент ждёт тебя", "агента ждут тебя", "агентов ждут тебя"],
+                ),
+                _ => plural(n, "agent at work", "agents at work", ["agent pracuje", "agenci pracują", "agentów pracuje"], ["агент работает", "агента работают", "агентов работают"]),
             };
             let w = f.sh.measure(&title, 13.0, 600, None).0.ceil() + 2.0;
             f.add(w.clamp(60.0, 230.0), |ui, r| {
@@ -584,22 +610,59 @@ fn pill(f: &mut Flow, st: &State) {
         }
         Pill::Media => {
             let Some(t) = &st.track else { return };
+            let mix = st.media_mix();
+            let fade = st.media_fade.clone().filter(|_| mix < 1.0);
+            let tint = match &fade {
+                Some(w) => {
+                    let old = w.cover.as_ref().and_then(|c| c.2).filter(|_| st.cfg.look.album_colour).unwrap_or(st.pal.accent);
+                    old.mix(music_color(st), mix)
+                }
+                None => music_color(st),
+            };
             f.gap(8.0);
-            f.add(30.0, |ui, r| {
+            let art = fade.clone();
+            f.add(30.0, move |ui, r| {
                 let r = r.center(30.0, 30.0);
-                match &st.cover {
-                    Some(k) => ui.p.image(&k.1, r, 9.0, 1.0),
-                    None => ui.picture(&IconRef::App(t.app.clone()), r),
+                if let Some(w) = &art {
+                    match &w.cover {
+                        Some(k) => ui.p.image(&k.1, r, 9.0, 1.0 - mix),
+                        None => ui.picture(&IconRef::App(w.app.clone()), r),
+                    }
+                }
+                match &ui.st.cover {
+                    Some(k) => ui.p.image(&k.1, r, 9.0, if art.is_some() { mix } else { 1.0 }),
+                    None => ui.picture(&IconRef::App(ui.st.track.as_ref().map(|t| t.app.clone()).unwrap_or_default()), r),
                 }
             });
             f.gap(10.0);
-            let w = f.sh.measure(&t.title, 13.0, 600, None).0.max(f.sh.measure(&t.artist, 11.5, 400, None).0).ceil() + 2.0;
+            let mut w = f.sh.measure(&t.title, 13.0, 600, None).0.max(f.sh.measure(&t.artist, 11.5, 400, None).0).ceil() + 2.0;
+            if let Some(old) = &fade {
+                w = w.max(f.sh.measure(&old.title, 13.0, 600, None).0.max(f.sh.measure(&old.artist, 11.5, 400, None).0).ceil() + 2.0);
+            }
             let shown = w.clamp(60.0, 210.0);
-            f.add(shown, |ui, r| {
+            let words = fade.clone();
+            f.add(shown, move |ui, r| {
+                let t = ui.st.track.as_ref();
+                let Some(t) = t else { return };
+                let (title, artist) = if t.artist.is_empty() && words.as_ref().is_none_or(|w| w.artist.is_empty()) {
+                    (r, None)
+                } else {
+                    (rect(r.x, 6.0, r.w, 18.0), Some(rect(r.x, 23.0, r.w, 16.0)))
+                };
+                if let Some(w) = &words {
+                    ui.p.text(&w.title, title, Ui::style(13.0, 600, c.text.alpha(1.0 - mix), Align::Left));
+                    if let Some(a) = artist {
+                        ui.text(if w.artist.is_empty() { "" } else { &w.artist }, a, 11.5, 400, c.dim.alpha(1.0 - mix));
+                    }
+                    ui.p.text(&t.title, title, Ui::style(13.0, 600, c.text.alpha(mix), Align::Left));
+                    if let Some(a) = artist {
+                        ui.text(&t.artist, a, 11.5, 400, c.dim.alpha(mix));
+                    }
+                    return;
+                }
                 let full = ui.p.measure(&t.title, 13.0, 600);
-                let (title, artist) = if t.artist.is_empty() { (r, None) } else { (rect(r.x, 6.0, r.w, 18.0), Some(rect(r.x, 23.0, r.w, 16.0))) };
                 let style = Ui::style(13.0, 600, c.text, Align::Left);
-                if full > r.w && st.cfg.look.marquee && st.look.animations {
+                if full > r.w && ui.st.cfg.look.marquee && ui.st.look.animations {
                     ui.out.marquee = Some((title, t.title.clone(), style));
                 } else {
                     ui.p.text(&t.title, title, style);
@@ -609,7 +672,7 @@ fn pill(f: &mut Flow, st: &State) {
                 }
             });
             f.gap(14.0);
-            f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
+            f.add(26.0, move |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), tint)));
             f.gap(16.0);
         }
         Pill::Timer => {
@@ -721,7 +784,8 @@ fn pill(f: &mut Flow, st: &State) {
             let w = f.sh.measure(&e.title, 13.0, 600, None).0.min(210.0).ceil() + 1.0;
             f.add(w, |ui, r| ui.text(&e.title, r, 13.0, 600, c.text));
             f.gap(8.0);
-            f.text(&if min > 0 { format!("{} {min} min", tr("in")) } else { tr("now").to_string() }, 12.5, 400, c.dim);
+            let unit = if smooth_core::i18n::russian() { "мин" } else { "min" };
+            f.text(&if min > 0 { format!("{} {min} {unit}", tr("in")) } else { tr("now").to_string() }, 12.5, 400, c.dim);
             f.gap(18.0);
         }
     }

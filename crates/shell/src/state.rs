@@ -20,6 +20,16 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+/// The song that is fading out after a track change.
+#[derive(Clone)]
+pub struct MediaFade {
+    pub title: String,
+    pub artist: String,
+    pub app: String,
+    pub cover: Option<(Arc<Pixels>, Rc<Bitmap>, Option<Color>)>,
+    pub at: Instant,
+}
+
 /// Something that can be shown in a piece of glass.
 #[derive(Clone, Debug, PartialEq)]
 pub enum What {
@@ -180,7 +190,7 @@ pub enum Act {
     TodoDone(usize),
     TodoDelete(usize),
     NoteOpen(u32),
-    /// Show a thread of T3 Code.
+    /// Show a thread of T3 Code, or bring Cursor forward.
     Agent(String),
     NoteDismiss(u32),
     NotesClear,
@@ -360,6 +370,8 @@ pub struct State {
     pub track: Option<os::media::Track>,
     pub players: Vec<os::media::Player>,
     pub cover: Option<(Arc<Pixels>, Rc<Bitmap>, Option<Color>)>,
+    /// The song that is fading out after a track change.
+    pub media_fade: Option<MediaFade>,
     pub levels: [f32; os::audio::BANDS],
     pub sound: os::audio::Sound,
     pub mixer: bool,
@@ -378,7 +390,7 @@ pub struct State {
     pub notes: Vec<os::notify::Note>,
     pub notes_denied: bool,
     pub toast: Option<Toast>,
-    /// The threads of T3 Code, once they are known.
+    /// The threads of T3 Code and Cursor, once they are known.
     pub agents: Option<Vec<Agent>>,
     pub code: Option<Code>,
     pub shot: Option<Shot>,
@@ -413,6 +425,8 @@ pub struct State {
     pub sort: Sort,
     /// Which of them, in search, in that list and in the switcher.
     pub selected: usize,
+    /// The pointer chose it, so the ring jumps instead of travelling.
+    pub ring_snap: bool,
     pub screen_day: i64,
     pub wifi_ask: Option<String>,
     pub switch: Vec<isize>,
@@ -450,6 +464,7 @@ impl State {
             track: None,
             players: vec![],
             cover: None,
+            media_fade: None,
             levels: Default::default(),
             sound: Default::default(),
             mixer: false,
@@ -485,7 +500,7 @@ impl State {
             wallpapers: vec![],
             recent: vec![],
             timer: None,
-            tab: Tab::Stash,
+            tab: Tab::Todo,
             day: Date::of(now),
             month: false,
             drafts: Default::default(),
@@ -494,6 +509,7 @@ impl State {
             clips: vec![],
             sort: Sort::All,
             selected: 0,
+            ring_snap: true,
             screen_day: 0,
             wifi_ask: None,
             switch: vec![],
@@ -605,9 +621,28 @@ impl State {
             Pill::Idle
         }
     }
+    /// How far a track change has gone: 0 is the old song, 1 the new one.
+    pub fn media_mix(&self) -> f32 {
+        let Some(fade) = &self.media_fade else { return 1.0 };
+        if !self.look.animations {
+            return 1.0;
+        }
+        let t = (fade.at.elapsed().as_secs_f32() / 0.22).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
     /// T3 Code, if it is installed.
     pub fn t3(&self) -> Option<&os::apps::App> {
         self.apps.iter().find(|a| a.name.starts_with("T3 Code"))
+    }
+    /// Cursor, if it is installed.
+    pub fn cursor(&self) -> Option<&os::apps::App> {
+        self.apps.iter().find(|a| {
+            a.name.eq_ignore_ascii_case("Cursor") || a.target.rsplit(['\\', '/']).next().is_some_and(|n| n.eq_ignore_ascii_case("Cursor.exe"))
+        })
+    }
+    /// The program a pill agent belongs to.
+    pub fn agent_app(&self, id: &str) -> Option<&os::apps::App> {
+        if smooth_core::agents::cursor_id(id) { self.cursor() } else { self.t3() }
     }
     /// The agents that wait for the user, or else those at work, if that is of interest.
     pub fn busy_agents(&self) -> Vec<&Agent> {
@@ -621,7 +656,10 @@ impl State {
     }
     /// Does a program want the user?
     pub fn alert(&self, t: &Task) -> bool {
-        t.windows.iter().any(|w| self.attention.contains(w)) || !t.windows.is_empty() && self.t3().is_some_and(|a| a.id == t.id) && self.agents.iter().flatten().any(|a| a.phase.waits())
+        t.windows.iter().any(|w| self.attention.contains(w))
+            || !t.windows.is_empty()
+                && (self.t3().is_some_and(|a| a.id == t.id) && self.agents.iter().flatten().any(|a| a.phase.waits() && !smooth_core::agents::cursor_id(&a.id))
+                    || self.cursor().is_some_and(|a| a.id == t.id) && self.agents.iter().flatten().any(|a| a.phase.waits() && smooth_core::agents::cursor_id(&a.id)))
     }
     /// An event starting within the hour.
     fn next_event(&self) -> Option<usize> {
@@ -650,10 +688,10 @@ mod tests {
     use super::*;
     #[test]
     fn a_second_screen_shows_what_is_on_it() {
-        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None });
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, russian: false, accent: None });
         st.main = 1;
         for (hwnd, id, monitor) in [(10, "a", 1), (11, "a", 2), (12, "b", 1)] {
-            st.wins.push(os::wins::Win { hwnd, title: "x".into(), aumid: id.into(), exe: String::new(), pid: 1, minimized: false, monitor });
+            st.wins.push(os::wins::Win { hwnd, title: "x".into(), aumid: id.into(), exe: String::new(), pid: 1, minimized: false, monitor, w: 800, h: 600 });
             st.owner.insert(hwnd, id.into());
         }
         let task = |id: &str, windows: &[isize], pinned| Task { id: id.into(), windows: windows.to_vec(), pinned };
@@ -673,7 +711,7 @@ mod tests {
     }
     #[test]
     fn a_holiday_lasts_all_day() {
-        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None });
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, russian: false, accent: None });
         let d = Date::new(2026, 12, 24);
         st.events = vec![Event { title: "Holiday".into(), place: String::new(), start: d.at(0), end: d.add(2).at(0), all_day: true }];
         for day in [d, d.add(1)] {

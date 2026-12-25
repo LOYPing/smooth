@@ -172,6 +172,7 @@ impl App {
         let Some(Act::Paste(id)) = self.screens.iter().find(|s| s.input == h).and_then(|s| s.spot(slot, place)).map(|(s, _)| s.act.clone()) else { return };
         if let Some(i) = self.st.clips.iter().position(|c| *c == id).filter(|i| *i != self.st.selected) {
             self.st.selected = i;
+            self.st.ring_snap = true;
             self.dirty |= topic::VIEW;
         }
     }
@@ -218,6 +219,7 @@ impl App {
             }
         };
         self.st.selected = to;
+        self.st.ring_snap = false;
         self.reveal = true;
         self.dirty |= topic::VIEW;
         true
