@@ -1,42 +1,40 @@
-# The film
+# Фильм
 
-Half a minute about Smooth, and a short silent loop for the top of a page. Everything you see is drawn by code:
-the program paints its own views (`smooth --render layers`), and `src/stage.py` puts them on glass.
+Полминуты про Smooth и короткий немой цикл для верха страницы. Всё, что видно, рисует код: программа рисует свои виды (`smooth --render layers`), а `src/stage.py` кладёт их на стекло.
 
-## Building it
+## Как собрать
 
-You need Git Bash, Python with `numpy scipy pillow moderngl soundfile playwright`, ffmpeg, Edge and a graphics card.
-Save the music as `film/audio/kv-pool.mp3`, then:
+Нужны Git Bash, Python с пакетами `numpy scipy pillow moderngl soundfile playwright`, ffmpeg, Edge и видеокарта.
+Положи музыку в `film/audio/kv-pool.mp3`, затем:
 
 ```sh
 cargo build --release
 sh film/build.sh
 ```
 
-The result is in `film/out`, and the loop also becomes `docs/images/banner.webp`. A look at a part of it takes seconds:
+Результат лежит в `film/out`, цикл также становится `docs/images/banner.webp`. Один кадр можно посмотреть за секунды:
 
 ```sh
-python film/src/still.py a.png 960 2 1.0 b4.2 b17        # single frames; b4.2 is the beat 4.2
+python film/src/still.py a.png 960 2 1.0 b4.2 b17        # отдельные кадры; b4.2 это доля 4.2
 python film/src/proxy.py a.mp4 1280 6 b16 b28 film/audio/master.wav
 ```
 
-## Where things are
+## Где что лежит
 
-- `src/film.py`: the shots, from the first to the last. Times are beats of the music, 129 to the minute.
-- `src/stage.py`: the camera, the glass, the words, light and exposure. Movement uses the springs of `crates/motion`.
-- `src/silk.glsl`: the wallpapers.
-- `src/sound.py`: clicks, pops and air, all made from noise and sines. `src/music.py` edits the music.
-- `win/w.html`: the made-up windows.
+- `src/film.py`: кадры от первого до последнего. Время считается долями музыки, 129 в минуту.
+- `src/stage.py`: камера, стекло, слова, свет и экспозиция. Движение берёт пружины из `crates/motion`.
+- `src/silk.glsl`: обои.
+- `src/sound.py`: щелчки и шорох, всё из шума и синусов. `src/music.py` режет музыку.
+- `win/w.html`: выдуманные окна.
 
-## What is staged
+## Что поставлено
 
-The views are the real ones with made-up data. The camera, the light, the colour that spreads in a ring and the way the islands
-pour out of the pill are the film's. The windows, their owners and the messages do not exist.
+Виды настоящие, данные выдуманные. Камера, свет, цветное кольцо и то, как островки выходят из капсулы, принадлежат фильму. Окон, их владельцев и сообщений не существует.
 
-## Music
+## Музыка
 
 "Pool" by KV | https://www.youtube.com/c/KVmusicprod
 Royalty Free Music by https://www.free-stock-music.com/kv-pool.html
 Creative Commons Attribution 4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/
 
-Shortened: bars 7–15, 30–33 and 70 to the end. The credit has to go wherever the film goes.
+Укорочено: такты 7–15, 30–33 и с 70 до конца. Указание автора должно ехать вместе с фильмом.

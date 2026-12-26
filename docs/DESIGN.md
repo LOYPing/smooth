@@ -1,285 +1,212 @@
-# How Smooth works
+# Как устроен Smooth
 
-This is the map: what the parts are, which rules hold them together, and the reasons that cannot be read from the code.
+Это карта: из чего состоит программа, какие правила её держат и почему так сделано, если из кода этого не видно.
 
-## Rules
+## Правила
 
-1. **The taskbar can always be brought back.** Everything that touches it is written so that the program may die on the next line.
-2. **Nothing runs when nothing happens.** The program sleeps in `GetMessageW`. There are no frames, no polling for things that can
-   announce themselves, and what must be polled (processor load, for example) is polled only while it is on screen.
-3. **What moves is moved by the compositor.** The program says where things should end up; Windows' own compositor gets them
-   there, on its own thread and at the refresh rate of each screen. A busy program does not make a movement stutter.
-4. **What can be decided without Windows is decided in `core`** and has tests.
-5. **No guest code in other programs.** No injection, no hooks inside other processes, no changed system files.
+1. **Панель задач всегда можно вернуть.** Всё, что её трогает, написано так, будто программа может умереть на следующей строке.
+2. **Когда ничего не происходит, ничего не работает.** Программа спит в `GetMessageW`. Кадров нет, опроса того, что может сообщить о себе само, нет. То, что всё же надо спрашивать, например загрузку процессора, спрашивают только пока это на экране.
+3. **Двигает композитор.** Программа говорит, где всё должно оказаться. Композитор Windows ведёт это сам, на своём потоке и с частотой каждого экрана. Занятая программа не заставляет движение дёргаться.
+4. **Что можно решить без Windows, решается в `core`** и покрыто тестами.
+5. **Чужого кода в других программах нет.** Нет внедрения, нет перехватов внутри чужих процессов, нет изменённых системных файлов.
 
-## Crates
+## Крейты
 
 ```
-motion   springs; no dependencies            ┐
-shapes   colours, palettes, rectangles       ├ MIT or Apache-2.0, usable on their own
-compose  glass, text, small moving parts     ┘
-core     settings, dates, search, parsers, which button belongs to which window
-platform windows, keys, sound, media, network, notifications, taskbar, tray
-shell    state, views, input, and the loop that ties them together
+motion   пружины; без зависимостей          ┐
+shapes   цвета, палитры, прямоугольники     ├ MIT или Apache-2.0, можно брать отдельно
+compose  стекло, текст, мелкие движущиеся части ┘
+core     настройки, даты, поиск, разбор, какая кнопка какому окну принадлежит
+platform окна, клавиши, звук, медиа, сеть, уведомления, панель задач, трей, язык ввода
+shell    состояние, виды, ввод и цикл, который всё связывает
 ```
 
-`compose` knows nothing about the shell, `platform` draws nothing, and `core` has no Windows in it.
+`compose` ничего не знает о оболочке, `platform` ничего не рисует, в `core` нет Windows.
 
-## One screen
+## Один экран
 
-Each monitor has a pair of windows covering all of it:
+У каждого монитора пара окон на весь экран:
 
-- the **showing** window has no redirection bitmap, holds the tree of visuals and lets every click through;
-- the **input** window is invisible and has a region cut to the islands and panels, so clicks elsewhere reach whatever is below.
+- **показывающее** окно без redirection bitmap держит дерево визуалов и пропускает любой щелчок;
+- **окно ввода** невидимо, его область вырезана по островкам и панелям, поэтому щелчки мимо уходят тому, что ниже.
 
-One pair per screen, however many islands there are, is what makes a pill able to grow into a panel without any window being
-resized. With *Floating panels* enabled, the same pair draws the panel separately and leaves the islands in place.
-Neither window ever takes part in Alt+Tab, Win+Tab or “show desktop”.
+Одна пара на экран, сколько бы ни было островков, позволяет капсуле вырасти в панель без изменения размера окна. Если включены «Панели рядом», та же пара рисует панель отдельно и оставляет островки на месте.
+Ни одно из этих окон не участвует в Alt+Tab, Win+Tab и «показать рабочий стол».
 
-Above the painted content come live window pictures from the window manager (`compose/thumbs.rs`).
+Над нарисованным лежат живые картинки окон от диспетчера окон (`compose/thumbs.rs`).
 
-## Glass
+## Стекло
 
-A `Glass` is a backdrop, a tint, a rim, a shadow and content. All of them are tied by expressions to **five numbers in one property
-set**: x, y, width, height, corner radius. The springs run on those numbers. The parts cannot drift apart while the shape
-changes, because none of them has a size of its own.
+`Glass` это фон, оттенок, кромка, тень и содержимое. Всё связано выражениями с **пятью числами в одном наборе свойств**: x, y, ширина, высота, радиус угла. Пружины крутятся на этих числах. Части не разъезжаются, пока форма меняется, потому что ни у одной нет своего размера.
 
-Three backdrops: *live* (blurred windows behind, from the host backdrop brush), *wallpaper* (a blurred picture painted once, the
-cheapest that still looks like glass) and *solid* (also used when Windows is told to show no transparency).
+Три фона: *живой* (размытые окна позади, из кисти фона), *обои* (размытая картинка, нарисованная один раз, самое дешёвое, что ещё похоже на стекло) и *сплошной* (он же, когда Windows просят не показывать прозрачность).
 
-The live backdrop shows what is behind the *window*, never the glass below in the same window. So a menu, which opens over panels, has a second
-blur between backdrop and tint that takes care of those (`Glass::over`).
+Живой фон показывает то, что за *окном*, а не стекло ниже в том же окне. Поэтому у меню, которое открывается над панелями, между фоном и оттенком есть второе размытие (`Glass::over`).
 
-## Movement
+## Движение
 
-`motion` describes springs by angular frequency and damping, and keeps an exact model of each one that runs. When a movement is
-interrupted, the model supplies the position and the velocity at that moment and the next spring starts from there. This avoids asking
-the compositor, whose answer would be a frame old.
+`motion` описывает пружину частотой и затуханием и держит точную модель каждой, которая сейчас идёт. Когда движение прерывают, модель даёт положение и скорость в этот миг, и следующая пружина стартует оттуда. Так не приходится спрашивать композитор: его ответ был бы на кадр старше.
 
-Measured, because the documentation says otherwise: what the Windows spring animation calls `Period` is `1/ω`, not the time of one
-oscillation.
+Измерено, потому что документация говорит иначе: то, что пружинная анимация Windows называет `Period`, это `1/ω`, а не время одного колебания.
 
-Three things move on layers of their own, so that they never have to know about each other:
+Три вещи движутся на своих слоях и потому не обязаны знать друг о друге:
 
-- An island sits in a *carrier* (`compose/play.rs`) that takes it over the edge of the screen and back. All islands set out from the pointer: the delay grows
-  with the distance to it, and what is close starts smaller and is damped less, so it swings further. That is why the bar looks fullest where the
-  pointer is. A carrier that is called back halfway turns around where it is.
-- An app icon is two visuals. The outer one glides along the bar and grows under the pointer, by an expression; the inner one is squashed by a click
-  and hops.
-- The highlight of a button is squeezed, and a round light clipped to the button spreads from the click. It is thrown away afterwards.
+- Островок сидит в *носителе* (`compose/play.rs`), который уводит его за край экрана и возвращает. Все островки выходят от указателя: задержка растёт с расстоянием до него, близкое стартует меньше и затухает слабее, поэтому качается дальше. Оттого панель выглядит полнее там, где указатель. Носитель, которого позвали обратно на полпути, разворачивается там, где он есть.
+- Значок приложения это два визуала. Внешний едет вдоль панели и растёт под указателем, выражением. Внутренний сжимается от нажатия и подпрыгивает.
+- Подсветка кнопки сжимается, и круглый свет, обрезанный кнопкой, расходится от точки нажатия. Потом его выбрасывают.
 
-To put a moving value somewhere *at once*, start an animation of a millisecond (`glass::put`). Stopping the old one and setting the value looks right
-and is wrong now and then: the compositor skips a value it believes to be there already, and does not know where an animation has left it.
-For the same reason a spring from a value to the same value is not started at all.
+Чтобы поставить движущееся значение *сразу*, запускают анимацию в миллисекунду (`glass::put`). Остановить старую и выставить значение выглядит правильно и иногда врёт: композитор пропускает значение, которое считает уже стоящим, и не знает, где его оставила анимация. По той же причине пружину из значения в то же значение не запускают.
 
-If Windows is set to show no animations, values jump and only short fades remain.
+Если Windows просят не показывать анимации, значения прыгают, остаются только короткие проявления.
 
-## Painting
+## Рисование
 
-A view is a function `fn(&mut Ui)`. It draws itself and, in the same pass, records what it is made of: clickable spots with their action and
-accessible name, and things that must move (progress, wave, caret, running text). The record is then used for hit
-testing, keyboard focus, hover frames and screen readers. There is no tree of widgets that could disagree with the picture.
+Вид это функция `fn(&mut Ui)`. Она рисует себя и в том же проходе записывает, из чего состоит: места нажатия с действием и доступным именем, и то, что должно двигаться (ход, волна, каретка, бегущая строка). Запись потом нужна для попадания, фокуса клавиатуры, рамок наведения и чтения с экрана. Дерева виджетов, которое могло бы разойтись с картинкой, нет.
 
-Everything that changes has a topic (a bit). A message sets bits, and a surface repaints if it cares about one of them. Long lists are
-painted in strips, only near what is visible.
+У всего, что меняется, есть тема (бит). Сообщение ставит биты, поверхность перерисовывается, если ей важна одна из них. Длинные списки рисуются полосами, только рядом с видимым.
 
-Direct2D draws into composition surfaces. The device is WARP, Windows' software rasteriser: the pictures are small and
-rarely change, and on the computer this was written on the driver of a hardware device alone took the program from 31 to 110 MB. The blur, the springs and the blending are done by
-the compositor on the graphics card either way. The device can be lost at any time, so everything on it can be rebuilt.
+Direct2D рисует в поверхности композиции. Устройство WARP, программный растеризатор Windows: картинки маленькие и редко меняются, а на компьютере, где это писали, один драйвер аппаратного устройства поднимал программу с 31 до 110 МБ. Размытие, пружины и смешивание всё равно делает композитор на видеокарте. Устройство может пропасть в любой момент, поэтому всё на нём можно собрать заново.
 
-Icons are taken straight from the files they are in. The usual way, `IShellItemImageFactory`, leaves every icon it has touched in a list of the shell's, at
-256×256 and for as long as the process lives, which made 48 MB for some 230 apps.
+Значки берутся прямо из файлов, в которых лежат. Обычный путь, `IShellItemImageFactory`, оставляет каждый тронутый значок в списке оболочки, 256×256 и на всё время процесса, и это давало 48 МБ примерно на 230 приложениях.
 
-## The loop
+## Цикл
 
 ```
-wait → window procedures write events into a queue → events and messages from
-threads change the state and set topics → repaint what cares → publish names
-for screen readers → wait
+ждать → оконные процедуры пишут события в очередь → события и сообщения
+потоков меняют состояние и ставят темы → перерисовать то, чему это важно →
+отдать имена чтению с экрана → ждать
 ```
 
-A window procedure only writes down what happened. Nothing re-enters the program halfway through a change, which is what makes one
-mutable `App` possible without locks.
+Оконная процедура только записывает, что случилось. Ничто не входит в программу посреди изменения, поэтому один изменяемый `App` возможен без замков.
 
-Four things learned the hard way:
+Четыре вещи, которые выяснились тяжело:
 
-- wait in `GetMessageW` with a timer, not in `MsgWaitForMultipleObjects`: the compositor sends out changes from inside `GetMessageW`;
-- `GetMessageW` handles *sent* messages without returning, so an event written down there is followed by a posted one;
-- the dispatcher queue controller must live as long as its thread;
-- do not touch the compositor in a tick that changes nothing, because every touch makes it draw a frame.
+- ждать в `GetMessageW` с таймером, а не в `MsgWaitForMultipleObjects`: композитор рассылает изменения изнутри `GetMessageW`;
+- `GetMessageW` обрабатывает *посланные* сообщения, не возвращаясь, поэтому за событием, записанным там, идёт ещё одно, уже поставленное в очередь;
+- контроллер очереди диспетчера должен жить столько же, сколько его поток;
+- не трогать композитор в тике, который ничего не меняет: каждое касание заставляет его рисовать кадр.
 
-Slow work (files, network, icons, sound, media) lives on other threads and answers with messages.
+Медленная работа (файлы, сеть, значки, звук, медиа) живёт на других потоках и отвечает сообщениями.
 
-## Keys
+## Клавиши
 
-The low-level keyboard hook has a thread to itself and only runs a small state machine (`platform/keys.rs`, tested key by key). If the hook did
-not return within the time Windows allows, it would be removed without notice, so nothing else may happen there. The machine also compares
-its idea of the held keys with the real one, since key releases disappear behind the lock screen and administrator prompts. And a release always
-goes where its press went: if Windows saw Ctrl go down and not come up, it would stay down for every program.
+Низкоуровневый перехват клавиатуры живёт на своём потоке и крутит только маленький автомат (`platform/keys.rs`, проверенный клавиша за клавишей). Если перехват не вернётся за время, которое даёт Windows, его снимут без предупреждения, поэтому там больше ничего происходить не должно. Автомат ещё сверяет своё представление о зажатых клавишах с настоящим: отпускания пропадают за экраном блокировки и запросами администратора. И отпускание всегда уходит туда же, куда ушло нажатие: если Windows увидела, что Ctrl нажали и не отпустили, он останется нажатым для всех программ.
 
-## Handing on the keyboard
+## Как отдают клавиатуру
 
-Start needs the keyboard, so its window is the one in front when something is launched from it. Windows lets a program we start take over from there,
-but takes that right back at the next key, and the release of Enter is one. A browser that is running already never had it. The new window would then
-lie on top without the keyboard. So whoever starts something says so (`App::expect`), and the first window that is new, or that flashes because it may
-not come forward, is brought to the front by us. If the keyboard has moved on in the meantime, nothing happens. If no window comes, the keyboard
-goes back to where it was before Start.
+Пуску нужна клавиатура, поэтому его окно впереди, когда из него что-то запускают. Windows даёт запущенной нами программе перехватить фокус оттуда, но забирает это право на следующей клавише, а отпускание Enter как раз такое. Уже запущенный браузер этого права не имел. Новое окно тогда лежало бы сверху без клавиатуры. Поэтому тот, кто что-то запускает, говорит об этом (`App::expect`), и первое окно, которое новое или мигает, потому что само выйти вперёд не может, мы выводим вперёд. Если клавиатура за это время ушла, ничего не происходит. Если окно так и не пришло, клавиатура возвращается туда, где была до Пуска.
 
-## What was copied
+## Скопированное
 
-`core/stash.rs` keeps the list, `shell/clips.rs` does everything with it. Pictures are saved the way they were copied, each in a folder
-of its own, so that the file can have a name that says something wherever it is dragged to. The folder is named after the
-picture, so the same one is never there twice. There is room for 60 pictures and 150 other things; what is kept for good does not count.
+`core/stash.rs` держит список, `shell/clips.rs` делает с ним всё остальное. Картинки сохраняются так, как их скопировали, каждая в своей папке, чтобы у файла было понятное имя, куда бы его ни перетащили. Папка названа по картинке, поэтому одна и та же не лежит дважды. Места хватает на 60 картинок и 150 других вещей; сохранённое насовсем в счёт не идёт.
 
-Pasting is a short wait rather than an action. The thing goes on the clipboard, the window from before gets the keyboard back, and Ctrl+V is only
-pressed once that window has had it for a moment and *every key is up*. An Enter still held down would repeat in the other window, and in a chat that
-sends the message. If the window does not come, or runs as administrator, it stays with copying, and the pill says so.
+Вставка это короткое ожидание, а не одно действие. Вещь кладётся в буфер, окно, которое было раньше, получает клавиатуру обратно, и Ctrl+V нажимается только когда это окно уже держало её мгновение и *все клавиши отпущены*. Ещё зажатый Enter повторился бы в другом окне, а в чате отправил бы сообщение. Если окно не пришло или запущено от администратора, остаётся копирование, и капсула об этом говорит.
 
-A picture counts as a screenshot if it comes from a program that takes them, or right after the keys for one. It then flies from
-the pointer to its place in the pill. While the editor of the Snipping Tool is in front, each stroke copies the picture again;
-only the last version is worth keeping, so it replaces the one before.
+Картинка считается снимком экрана, если она пришла из программы, которая их делает, или сразу после клавиш снимка. Тогда она летит от указателя на своё место в капсуле. Пока впереди редактор Ножниц, каждый штрих снова копирует картинку; хранить стоит только последнюю, поэтому она заменяет предыдущую.
 
-Windows runs a drag in a loop of its own until the button is let go. That loop has a thread for itself (`shell/take.rs`), which borrows the state of the
-mouse from ours, or the bar would stand still for as long. Only copying is offered, so no program can take the file out of the list.
-The picture on the pointer is ours: Windows draws one only over programs that ask for it, and none on the way there. It leans back from the way it
-goes, and a screenshot that nobody took flies back into the pill.
+Windows ведёт перетаскивание в своём цикле, пока кнопку не отпустят. У этого цикла свой поток (`shell/take.rs`), который занимает состояние мыши у нашего, иначе панель стояла бы всё это время. Предлагается только копирование, поэтому никакая программа не может забрать файл из списка. Картинка на указателе наша: Windows рисует свою только над программами, которые её просят, и никакой по дороге. Она отклоняется от направления движения, а снимок, который никто не взял, улетает обратно в капсулу.
 
-## Taskbar
+## Панель задач
 
-1. `hide` writes the current state of the taskbar to `taskbar.txt`, then sets it to hide itself and hides its windows. While the file
-   exists there is something to put back.
-2. The guard process waits for the main one to end, for whatever reason, and puts it back. It is started by an intermediate process that ends at once,
-   so it does not belong to the process tree of the main one and “End process tree” does not reach it.
-   If Explorer is down at that moment, the guard keeps trying for ten minutes.
-3. If both die, the next start (or `smooth --restore`) finds the file.
-4. If Explorer restarts, it broadcasts `TaskbarCreated`. The new taskbar is hidden again.
+1. `hide` записывает текущее состояние панели задач в `taskbar.txt`, затем велит ей прятаться и прячет её окна. Пока файл есть, есть что вернуть.
+2. Сторожевой процесс ждёт конца главного, по любой причине, и возвращает панель. Его запускает промежуточный процесс, который сразу кончается, поэтому сторож не принадлежит дереву главного процесса, и «Завершить дерево процессов» до него не достаёт. Если Explorer в этот миг лежит, сторож пробует ещё десять минут.
+3. Если умерли оба, следующий запуск (или `smooth --restore`) находит файл.
+4. Если Explorer перезапустился, он рассылает `TaskbarCreated`. Новую панель задач снова прячут.
 
-Whoever asks Explorer for something waits for its answer. That is what the thread `taskbar` is for: the interface only ever leaves a
-request there and goes on, even if Explorer never answers. On the way out it waits two seconds, and leaves the rest to the guard.
+Кто просит Explorer о чём-то, ждёт ответа. Для этого есть поток `taskbar`: интерфейс только оставляет там просьбу и идёт дальше, даже если Explorer так и не ответит. На выходе ждут две секунды, остальное оставляют сторожу.
 
-The bar reserves its strip as an ordinary app bar, so maximised windows end above it. A bar that hides by itself reserves nothing.
-A second copy of the program (`--strip`, gone at once) says where the strip is: Windows hands the rectangle over in shared memory, but only
-between two processes, and the first `Shell_TrayWnd` it finds is our own.
+Панель занимает свою полосу как обычная панель приложения, поэтому развёрнутые окна кончаются над ней. Панель, которая прячется сама, ничего не занимает. Вторая копия программы (`--strip`, сразу исчезает) говорит, где полоса: Windows отдаёт прямоугольник в общей памяти, но только между двумя процессами, а первый `Shell_TrayWnd`, который она находит, наш собственный.
 
-## Hiding
+## Прятание
 
-What a screen shows of the bar is one of four things (`Side` in `shell/overlay.rs`): all of it, only the pill, only a panel in the middle
-of the screen, or nothing. A pure function decides, from whether the bar is unwanted there (a full-screen window, the setting, a window that
-reaches it), whether the pointer called it back, whether something of it is open, and whether the pill has something to say.
+То, что экран показывает от панели, одно из четырёх (`Side` в `shell/overlay.rs`): вся она, только капсула, только панель посередине экрана или ничего. Решает чистая функция: не нужна ли панель здесь (окно на весь экран, настройка, окно, которое до неё достаёт), позвал ли её указатель, открыто ли что-то её, и есть ли капсуле что сказать.
 
-- The islands are one row in the middle of the screen. A pill that comes out alone takes the middle itself, and slides to its place in the row
-  if the rest of the bar follows.
-- With nothing to show, the window is hidden too, so the system can hand the screen to a video or a game directly.
-- The input window keeps a thread of two pixels along the edge. Touching it lights up the place at once, and 30 ms later the bar comes out
-  from there. It leaves once the pointer is 80 units away.
-- What is full screen has the edge to itself, without the thread. A video has buttons down there, and in many games the pointer wanders about
-  unseen while the mouse turns the view.
-- The space between an island and the edge belongs to the island. The pointer that called the bar is right there, so it already points at something,
-  and the edge is easy to hit.
-- To notice windows that come close, Smooth listens to the end of every move, and to changes of place only from the thread of the window in
-  front: listened to globally, they are reported for everything that moves, the pointer included. A look every two seconds catches the rest.
+- Островки стоят одним рядом посередине экрана. Капсула, которая вышла одна, сама занимает середину и съезжает на своё место в ряду, если следом выходит остальная панель.
+- Когда показывать нечего, окно тоже прячется, чтобы система могла отдать экран видео или игре напрямую.
+- Окно ввода держит нитку в два пикселя вдоль края. Касание сразу подсвечивает место, через 30 мс панель выходит оттуда. Уходит, когда указатель отошёл на 80 единиц.
+- Полный экран оставляет край себе, без нитки. У видео там кнопки, а во многих играх указатель бродит невидимо, пока мышь крутит обзор.
+- Место между островком и краем принадлежит островку. Указатель, который позвал панель, уже там, поэтому он уже на чём-то стоит, и в край легко попасть.
+- Чтобы заметить окна, которые подошли близко, Smooth слушает конец каждого перемещения и смену места только у потока окна впереди: если слушать глобально, сообщают обо всём, что движется, включая указатель. Взгляд раз в две секунды ловит остальное.
 
-## Moving windows
+## Перенос окон
 
-A preview dragged out of the bar becomes a card of its own (`Overlay::haul`). It follows the pointer without a spring, on every
-screen it touches, so between two screens each shows its part. The outline is where the window will go; no outline means that
-letting go changes nothing: over the bar, over the place the preview came from, or on the same screen for a maximised window.
+Превью, вытащенное с панели, становится своей карточкой (`Overlay::haul`). Она идёт за указателем без пружины, на каждом экране, которого касается, поэтому между двумя экранами каждый показывает свою часть. Контур показывает, куда встанет окно. Нет контура значит, что отпускание ничего не меняет: над панелью, над местом, откуда превью взяли, или на том же экране для развёрнутого окна.
 
-`wins::landing` works that out from the window as it is now, and `wins::move_to` does it. An ordinary window keeps its size,
-corrected for the scale of the other screen, and its invisible edges do not count. A maximised one has to be restored first:
-Windows keeps it on its screen otherwise. Everything is posted, never sent, so a program that hangs cannot take the bar with it.
+`wins::landing` считает это по окну, какое оно сейчас, `wins::move_to` делает. Обычное окно сохраняет размер, с поправкой на масштаб другого экрана, и его невидимые края не считаются. Развёрнутое сначала надо восстановить: иначе Windows оставит его на своём экране. Всё ставится в очередь, никогда не посылается напрямую, поэтому зависшая программа не утащит панель за собой.
 
-The live picture is moved, not registered again, or it would blink with every step of the mouse.
+Живую картинку двигают, а не регистрируют заново, иначе она мигала бы на каждом шаге мыши.
 
-## Notification-area icons
+## Значки области уведомлений
 
-Programs send their icons to the window of class `Shell_TrayWnd`. Smooth has one of the same name in front of Explorer's, reads each request, and
-passes it on unchanged, so Explorer stays up to date and takes over without a gap when Smooth ends. The layout of those requests is
-not documented by Microsoft; the notes of the [ManagedShell](https://github.com/cairoshell/ManagedShell) project (Apache-2.0) were the source.
-The parser accepts any bytes without panicking.
+Программы шлют свои значки окну класса `Shell_TrayWnd`. У Smooth есть такое же, впереди окна Explorer, оно читает каждую просьбу и передаёт её дальше без изменений, поэтому Explorer остаётся в курсе и принимает дела без щели, когда Smooth кончается. Разметка этих просьб Microsoft не описана; источником были заметки проекта [ManagedShell](https://github.com/cairoshell/ManagedShell) (Apache-2.0). Разбор принимает любые байты и не падает.
 
-## Limits and faces
+## Лимиты и лица
 
-Plan limits are read, never asked for. `core/usage.rs` turns each source into the same accounts: the files T3 Code refreshes in
-`~/.t3/caches` (only the limits; the rest of those files is left alone), the sessions Codex writes down, what Claude Code hands to its status
-line, and files or addresses in a format of our own. The same account from two sources is one account, with the newer numbers. An
-account T3 Code has not refreshed for a day longer than the others is a leftover and is not shown. Numbers, bars and rings say what is left, unless the settings ask for what is used.
+Лимиты тарифа читают, а не спрашивают. `core/usage.rs` приводит каждый источник к одним и тем же аккаунтам: файлы, которые обновляет T3 Code в `~/.t3/caches` (только лимиты; остальное в этих файлах не трогают), сессии, которые записывает Codex, то, что Claude Code отдаёт своей строке состояния, и файлы или адреса своего формата. Один аккаунт из двух источников остаётся одним, с более свежими числами. Аккаунт, который T3 Code не обновлял на день дольше остальных, считается leftover и не показывается. Числа, полосы и кольца говорят, сколько осталось, если параметры не просят показать израсходованное.
 
-The agents of T3 Code come from its database, `userdata/statev2.sqlite`. It is opened read-only and only for the length of one query (3 ms on a
-database of 1.2 GB), because T3 Code replaces the file when it tidies up, and only after its write-ahead log has changed. The query asks for
-titles and states, never for messages. `core/agents.rs` decides what they mean, by the rules T3 Code applies itself. A database this does not
-understand is the same as none.
+Агенты T3 Code берутся из его базы `userdata/statev2.sqlite`. Её открывают только на чтение и только на время одного запроса (3 мс на базе 1,2 ГБ), потому что T3 Code подменяет файл, когда прибирается, и только после того, как изменился журнал упреждающей записи. Запрос спрашивает названия и состояния, никогда сообщения. `core/agents.rs` решает, что они значат, по тем же правилам, что и сам T3 Code. База, которую это не понимает, всё равно что её нет.
 
-Windows gives other programs the words of a notification but not its picture. That is in the original text, which Windows keeps in
-`wpndatabase.db`; it is opened read-only, with the SQLite that comes with Windows, and only when there is a new notification. If that ever stops working, the icon of the app
-is shown instead.
+Агенты Cursor в этой сборке читаются отдельно и только если слежение включено: имя и состояние сессии, не переписка.
 
-The same text can say where a click leads. An address that anybody can open is opened; what only the sender understands is not guessed at, and the app
-comes forward instead. A message never puts a window away, as a click on the icon does.
+Windows отдаёт другим программам слова уведомления, но не его картинку. Картинка лежит в исходном тексте, который Windows хранит в `wpndatabase.db`; его открывают только на чтение, SQLite из самой Windows, и только когда пришло новое уведомление. Если это когда-нибудь перестанет работать, покажут значок приложения.
 
-## Uninstalling
+Тот же текст может сказать, куда ведёт нажатие. Адрес, который может открыть кто угодно, открывают; то, что понимает только отправитель, не угадывают, вместо этого приложение выходит вперёд. Сообщение никогда не убирает окно, как это делает нажатие на значок.
 
-Windows has a list of apps and a list of uninstallers, and nothing that ties one to the other. `core/removal.rs` does, by the name without its
-version, the program the entry shows as its icon, and the folder. A folder that holds several entries proves nothing, and two entries that fit equally
-well are none. Then, and for everything without an entry, the menu leads to *Installed apps* in the settings of Windows.
+## Удаление
 
-Packages are removed by Windows directly, games by Steam, and the rest by their own uninstaller. Quite a few of those ask nothing, so Smooth does, and
-names what the entry says: “Git”, not the “Git Bash” that was clicked. As uninstallers copy themselves elsewhere and end at once, the end of the
-process means nothing. An app counts as gone when its entry is, and only then do its pins go.
+У Windows есть список приложений и список деинсталляторов, и ничего, что связывает одно с другим. `core/removal.rs` связывает по имени без версии, по программе, которую запись показывает значком, и по папке. Папка с несколькими записями ничего не доказывает, две одинаково подходящие записи тоже не считаются. Тогда, и для всего без записи, меню ведёт в «Установленные приложения» параметров Windows.
 
-## Updating
+Пакеты снимает сама Windows, игры Steam, остальное свой деинсталлятор. Многие из них ни о чём не спрашивают, поэтому спрашивает Smooth и называет то, что написано в записи: «Git», а не «Git Bash», по которому нажали. Деинсталляторы копируют себя в другое место и сразу кончаются, поэтому конец процесса ничего не значит. Приложение считается ушедшим, когда ушла его запись, и только тогда уходят его закрепления.
 
-`shell/update.rs` does it, `core/release.rs` reads what GitHub says. Smooth looks 40 seconds after it starts and every six hours, and tells about each
-version once. It never installs anything by itself.
+## Обновление
 
-A release counts if it is neither a draft nor a preview, its number is higher, and it has a file `smooth.exe` in this repository with a
-SHA-256 sum. The sum is the one GitHub works out for every uploaded file, and nothing is run before it matches. It guards against a broken download, not
-against somebody who can publish releases here; that would take a signature.
+В этой сборке официальные обновления выключены: Smooth не спрашивает GitHub и не ставит чужой файл поверх себя. Ниже описано, как обновление устроено в исходной программе.
 
-A running program cannot be overwritten, but it can be renamed. So:
+`shell/update.rs` делает его, `core/release.rs` читает ответ GitHub. Smooth смотрит через 40 секунд после старта и каждые шесть часов и говорит о каждой версии один раз. Сам ничего не ставит.
 
-1. The download goes next to the program as `smooth.new.exe`, and has to answer `--version` with `Smooth x.y.z`, the version it was announced as.
-   A file for another processor, or one that a virus scanner took away, fails here, while nothing has changed yet.
-2. The program is renamed to `smooth.old.exe`, the new one to `smooth.exe`.
-3. `smooth.old.exe --handover` waits for the running copy to end, starts the new one and watches it for 20 seconds. If it ends badly or has no
-   windows by then, the names are changed back, the old version starts, and says what happened.
-4. The new copy deletes `smooth.old.exe` once that is over.
+Релиз годится, если он не черновик и не предварительный, номер выше, и в этом репозитории есть файл `smooth.exe` с суммой SHA-256. Сумму считает GitHub для каждого загруженного файла, и ничего не запускается, пока она не совпала. Это защита от битой загрузки, а не от того, кто может публиковать релизы здесь: для этого нужна подпись.
 
-So two things have to stay as they are, because older versions rely on them: the name of the file in a release, and the answer to `--version`.
+Запущенную программу нельзя перезаписать, но можно переименовать. Поэтому:
 
-GitHub answers “not found” for a repository that is not public. In that case Smooth asks `gh`, GitHub's own command line tool, if it is installed;
-it signs in by itself, and Smooth never sees a token.
+1. Загрузка ложится рядом как `smooth.new.exe` и должна ответить на `--version` строкой `Smooth x.y.z`, той версией, которой её объявили. Файл для другого процессора или файл, который унёс антивирус, отсекается здесь, пока ещё ничего не изменилось.
+2. Программу переименовывают в `smooth.old.exe`, новую в `smooth.exe`.
+3. `smooth.old.exe --handover` ждёт конца работающей копии, запускает новую и смотрит на неё 20 секунд. Если она кончилась плохо или к этому времени без окон, имена меняют обратно, стартует старая версия и говорит, что случилось.
+4. Новая копия удаляет `smooth.old.exe`, когда это кончилось.
 
-## Files
+Две вещи должны остаться как есть, потому что на них опираются старые версии: имя файла в релизе и ответ на `--version`.
 
-In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
+GitHub отвечает «не найдено» для репозитория, который не публичный. Тогда Smooth спрашивает `gh`, если он установлен; тот входит сам, и Smooth токена не видит.
+
+У сборки YW+Grok ответ `--version` заканчивается пометкой `YW+Grok`.
+
+## Файлы
+
+В `%LOCALAPPDATA%\Smooth` (или в папке из `SMOOTH_HOME`):
 
 | | |
 |---|---|
-| `config.toml` | settings; a wrong value falls back alone, an unreadable file is kept as `config.broken.toml` |
-| `todos.json`, `events.json`, `stash.json`, `screen.json` | your data |
-| `stash` | the pictures that were copied |
-| `taskbar.txt` | there only while the taskbar is hidden |
-| `timer.json` | there only during an update: the timer that was running |
-| `update.json` | which version ran last, and which one you have been told about |
-| `claude.json` | the last plan limits Claude Code reported |
-| `crash.txt` | the last panic, if there was one; it is not sent anywhere |
+| `config.toml` | настройки; неверное значение откатывается само, нечитаемый файл сохраняется как `config.broken.toml` |
+| `todos.json`, `events.json`, `stash.json`, `screen.json` | твои данные |
+| `stash` | скопированные картинки |
+| `taskbar.txt` | есть только пока панель задач спрятана |
+| `timer.json` | есть только во время обновления: таймер, который шёл |
+| `update.json` | какая версия работала последней и о какой тебе уже сказали |
+| `claude.json` | последние лимиты, которые сообщил Claude Code |
+| `crash.txt` | последняя паника, если она была; никуда не отправляется |
 
-Every file is written next to the old one and then swapped in, so a power cut leaves either the old or the new version.
+Каждый файл пишется рядом со старым и потом подменяет его, поэтому отключение питания оставляет либо старую, либо новую версию.
 
-## Trying things
+## Как пробовать
 
-- `smooth --try` starts beside the taskbar and takes no keys.
-- `smooth --render <view> out.png [light] [pl] [scale=1.5] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `notes`, `start`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
-- `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
-  Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
-- `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.
-- `SMOOTH_SCREEN=1` uses that monitor only, counted from 0; `1,2` uses both. `SMOOTH_TEST=1` is for automatic checks: the program takes neither the focus nor the clipboard.
-- `cargo run -p smooth-platform --example probe -- <part>` prints what the platform layer sees.
+- `smooth --try` запускается рядом с панелью задач и не забирает клавиши.
+- `smooth --render <вид> out.png [light] [pl] [ru] [scale=1.5] [wall=picture.jpg]` рисует один вид на выдуманных данных и без окна: `bar`, `home`, `month`, `notes`, `start`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
+- `smooth --render layers <папка> <вид>…` разбирает виды: содержимое без стекла, значки отдельно и `layers.json` с тем, куда всё встаёт. У вида там может быть значение, например `pill-volume:0.4` или `search:timer 10`. Из этого собирают картинки и фильм.
+- `SMOOTH_HOME` задаёт папку данных. Две копии с разными папками могут работать сразу.
+- `SMOOTH_SCREEN=1` берёт только этот монитор, считая с 0; `1,2` берёт оба. `SMOOTH_TEST=1` для автоматических проверок: программа не берёт ни фокус, ни буфер обмена.
+- `cargo run -p smooth-platform --example probe -- <часть>` печатает, что видит слой платформы.
 
-## Left out on purpose
+## Что оставлено нарочно
 
-- An assistant to chat with: not before 1.0. It needs keys, a renderer for answers, and a good reason to be in a shell.
-- Updates that install themselves: a shell should not restart in the middle of something.
-- Replacing Win+Tab and virtual desktops: Windows has no public interface for them.
+- Собеседник, с которым можно говорить: не раньше 1.0. Ему нужны ключи, отрисовка ответов и веская причина быть в оболочке.
+- Обновления, которые ставятся сами: оболочка не должна перезапускаться посреди дела.
+- Замена Win+Tab и виртуальных рабочих столов: у Windows нет для этого открытого интерфейса.

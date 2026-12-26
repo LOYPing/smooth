@@ -1,202 +1,129 @@
-<p align="center"><img src="docs/images/banner.webp" width="100%" alt="The bar over three wallpapers: its glass takes their colours while the pill shows music, a message and the volume"></p>
+<p align="center"><img src="docs/images/banner.webp" width="100%" alt="Панель Smooth над обоями: стекло берёт их цвет, капсула показывает музыку"></p>
+
 <h1 align="center">Smooth</h1>
-<p align="center">A shell for Windows 11: a floating bar of glass islands, and one pill that grows into whatever you need.</p>
+<p align="center">Сборка YW+Grok для Windows 11: стеклянная панель вместо панели задач, Пуск, Alt+Tab и быстрые параметры.</p>
 
-![Dark theme: quick settings, home panel and Start above the bar](docs/images/dark.jpg)
+<p align="center"><strong>0.5.3 YW+Grok</strong> · русский интерфейс · без чужих обновлений поверх этой сборки</p>
 
-Smooth takes the place of the taskbar, the Start menu, Alt+Tab and the quick settings. It is one native program
-written in Rust, drawn by the compositor that Windows itself uses. No browser engine, no background service, no account.
+![Панель этой сборки: язык ввода РУС рядом с часами](docs/images/ru-bar.png)
 
-> **State: 0.5, early.** It runs, and it is careful with your taskbar, but it is young, so expect
-> rough edges. `smooth --try` starts it next to the normal taskbar and changes nothing.
+Это отдельная сборка [Smooth](https://github.com/fursonek/smooth). Основа та же: одна программа на Rust, рисует композитор Windows. Браузера внутри нет, фоновой службы нет, аккаунта нет.
 
-## What it does
+Сверху лежит то, чего нет в обычном Smooth: русский язык, Яндекс в поиске, островок буфера, плавающий режим панели, агенты Cursor, язык ввода на панели и пометки «Новое» в параметрах.
 
-**The bar** has one island per thing: apps, date and weather, memory, processor, disks, network, AI plan limits, GitHub
-activity, screen time, wallpaper. Drag islands and apps to reorder them. Icons grow under the pointer, windows show live
-previews that can be dragged to where the window should go, a program that wants you turns amber. It appears on every
-screen, at the bottom or at the top, and always in the middle, whatever is on it. It can hide by itself, always or only
-while a window reaches it: touch the edge of the screen and it comes out from under the pointer, spreading to both
-sides.
+> `smooth --try` запускает программу рядом с обычной панелью задач и ничего не прячет.
 
-Hover over a player on the bar to play, pause or skip tracks from its window preview. Smooth shows the controls the
-player offers to Windows when it can match the app to a single media session. Turn off *Settings → Home panel → Music*
-to hide these controls.
+## Что умеет эта сборка
 
-**It answers to the touch.** Icons give way when pressed and hop when they open something, until its window is there. Buttons
-light up from the point of the click, islands rise to meet the pointer. There is a calm style without the bounces, and
-three speeds.
+**Панель.** Островки: приложения, дата и погода, память, процессор, диски, сеть, лимиты ИИ, GitHub, время перед экраном, обои, буфер обмена. Их можно перетаскивать. У края экрана панель прячется и выезжает снова. Есть два режима: полоса на всю ширину и плавающая, где пустоты по бокам снова рабочий стол.
 
-**The pill** in the middle shows what matters now: the music with a live sound wave, a running timer, the next event, a
-notification, a volume change, a microphone or camera in use, a login code to copy. Click it and it becomes the home panel:
+Рядом с часами виден язык ввода, сейчас `РУС` или `ENG`. Нажатие открывает список раскладок.
 
-- player with seeking, timer and focus mode;
-- stash: the last things you copied, and files you dropped on the pill, ready to be dragged out again into any program;
-- to-do list, notifications, calendar. “Dentist at 3 pm tomorrow” is enough to add an event.
+**Капсула** в середине показывает музыку, таймер, событие, уведомление, громкость, микрофон или камеру, код входа. Нажатие открывает главную панель: плеер, таймер, задачи, уведомления, календарь.
 
-**What you copied** opens with <kbd>Win</kbd>+<kbd>V</kbd>: texts, links, colours, files, and pictures you can actually see.
-Type to search, arrows to choose, and <kbd>Enter</kbd> puts it right where you were typing. What you use often can be kept for good.
+**Буфер обмена** открывается с своего островка или по <kbd>Win</kbd>+<kbd>V</kbd>. Есть поиск, разделы «Всё», «Изображения», «Текст», «Файлы» и кнопка «Очистить буфер». Закреплённое очистка не трогает.
 
-**A screenshot** flies into the pill and waits there for a few seconds. Drag it straight into a chat or a folder, or point at it for a
-closer look and draw on it. If you do nothing, it goes away by itself, and is in the list if you need it later.
+![Буфер обмена: поиск, разделы и очистка](docs/images/ru-clips.png)
 
-![The clipboard list and a screenshot in the pill](docs/images/clipboard.jpg)
+**Пуск и поиск** открываются клавишей Windows. Ищутся приложения, файлы, суммы и сеть. В списке поисковиков есть Яндекс: запрос открывается в браузере по умолчанию.
 
-**Start and search** open with the Windows key: apps, Steam games, settings, files, sums, a few words with a meaning
-of their own (`timer 10`, `yt lo-fi`, `gh rust`), and the web. A right click on an app pins it, runs it as administrator, shows where
-its file is, or uninstalls it.
+![Пуск на русском](docs/images/ru-start.png)
 
-**Alt+Tab** shows live windows. Type to filter, press a number to jump, Delete to close.
+**Параметры** можно открыть на русском. У новых пунктов стоит пометка «Новое». Она снимается, когда пункт побывал на экране и страница закрыта.
 
-**AI plan limits** of all your accounts are one small mark on the bar, a ring for each that empties as the plan is used,
-quiet until little is left. A click shows how much of every limit is left, when it starts over, and whether it will last at
-this pace. The numbers come from what other programs keep on your computer: [T3 Code](https://github.com/pingdotgg/t3code)
-(every account you use in it), Claude Code, Codex, or [any file or address of your own](#limits-from-anywhere).
+![Параметры, страница «Общие»](docs/images/ru-settings.png)
 
-**Agents.** If you let several of them work in T3 Code, the pill can tell you when one is done, has a question or needs your
-permission, and a click opens that thread. Off until you switch it on under *Notifications*.
+**Главная панель и быстрые параметры** остаются на месте: музыка, таймер, задачи, календарь, Wi-Fi, звук, питание.
 
-**Quick settings** hold Wi-Fi, Bluetooth, sound output, a volume for every app, brightness (external monitors too), power
-mode, colour picker, night light, and the icons other programs keep in the notification area.
+![Главная панель](docs/images/ru-home.png)
 
-![Light theme: weather, home panel and Start](docs/images/light.jpg)
+![Быстрые параметры](docs/images/ru-quick.png)
 
-Colours follow the wallpaper. There is a dark and a light theme, English and Polish, keyboard control everywhere, names
-and values for screen readers, and no movement when Windows is told to show no animations.
+![Погода](docs/images/ru-weather.png)
 
-| Keys | |
-|---|---|
-| <kbd>Win</kbd> | Start and search |
-| <kbd>Win</kbd>+<kbd>1</kbd>…<kbd>9</kbd> | that app on the bar; with <kbd>Shift</kbd> a new window |
-| <kbd>Win</kbd>+<kbd>A</kbd> | quick settings |
-| <kbd>Win</kbd>+<kbd>B</kbd> | focus the first notification-area icon in quick settings. Use the arrows to choose one and <kbd>Shift</kbd>+<kbd>F10</kbd> or the Menu key to open its menu |
-| <kbd>Win</kbd>+<kbd>V</kbd> | what you copied; <kbd>Ctrl</kbd>+<kbd>Enter</kbd> copies it without pasting, <kbd>Ctrl</kbd>+<kbd>P</kbd> keeps it, <kbd>Ctrl</kbd>+<kbd>Tab</kbd> shows only pictures, texts or files |
-| <kbd>Alt</kbd>+<kbd>Tab</kbd> | windows |
-| middle click on an app | new window by default. Turn on *Settings → Bar → Apps → Middle-click to close an app* to close all its windows instead |
-| drag a window's preview | move the window there, also to another screen; <kbd>Esc</kbd> puts it back |
-| right click | menu; <kbd>Shift</kbd>+right click on a notification-area icon to pin it, unpin it or end its program |
+**Агенты.** Капсула может следить за T3 Code и отдельно за Cursor. У Cursor читаются только имя и состояние сессии. Переписка не открывается и никуда не уходит. Слежение за Cursor выключено, пока его не включат в уведомлениях.
 
-Each of these can be handed back to Windows in the settings.
+**Лимиты ИИ** читаются с этого компьютера: T3 Code, Claude Code, Codex или свой файл. Smooth никуда не входит под твоим аккаунтом.
 
-Turn on *Settings → Bar → Floating panels* to open Start, search, quick settings and other panels above the bar without moving its icons.
-If the bar is at the top, panels open below it. Turn the switch off to let the islands expand again.
-
-To show the bar on the main monitor alone, turn off *Settings → Bar → On every screen*. With a bar on every screen, *Open apps* below it chooses
-whether each shows all open apps or only those with a window on that screen.
-
-To keep a notification-area icon on the bar, open quick settings and choose *Pin icons* beside *In the background*.
-You can also use *Settings → Bar → Tray icons*. Pinned icons appear together while their apps are running.
-Drag the group to move it. When space runs out, select the count to see the rest in quick settings.
-
-## Your taskbar always comes back
-
-Replacing a part of the system is only acceptable if it can never leave you without one.
-
-- What the taskbar was like is written down **before** it is hidden.
-- A second, tiny process waits for the first. When Smooth quits, crashes or is killed, even together with its process tree, that one
-  puts the taskbar back. After a crash it also starts Smooth again, unless it had been running for less than a minute.
-- No system file is touched, nothing is injected into other programs, no administrator rights are needed.
-- If all else fails: `smooth --restore`.
-
-## Getting it
-
-Download `smooth.exe` from the [latest release](https://github.com/fursonek/smooth/releases/latest). It is one file:
-
-```
-smooth.exe --try        beside the Windows taskbar, no keys taken
-smooth.exe              the real thing
-smooth.exe --install    copies it to your programs, with a shortcut
-```
-
-The file is not signed, so Windows may warn about it the first time. To build it yourself, get [Rust](https://rustup.rs) and the
-Visual Studio C++ build tools, and run `cargo build --release`; the program is then in `target\release`.
-
-`--quit` ends it, and `--uninstall` (or *Installed apps* in Windows) removes it. Settings, to-dos and the rest live in
-`%LOCALAPPDATA%\Smooth`; `config.toml` can be edited by hand.
-
-Needs Windows 11 on x64. So far it has run on one build of Windows, 26300.
-
-**Updates** come from inside. When there is a new version, the pill says so; a click shows what is new, and *Update now* brings
-it. Smooth is back within a second or two, with a running timer still running. If the new version does not start, the old one takes its place
-again. Nothing is installed without that click, and *Settings → About* has a switch to stop looking.
-
-## What it costs
-
-Release build, Ryzen 7 9800X3D, Radeon RX 7900 XTX, Windows 11 build 26300, December 2026:
+## Клавиши
 
 | | |
 |---|---|
-| Program file | 3.6 MB, nothing beside it |
-| From starting it to seeing the bar | 120–150 ms |
-| Private memory, one 1080p screen | 25 MB; 36 MB after Start has shown its apps |
-| Private memory, three screens | 37 MB |
-| Processor while nothing is touched | 0.4–0.9 % of one core (of sixteen), with the memory, processor and disk islands on |
-| The guard process | under 1 MB |
+| <kbd>Win</kbd> | Пуск и поиск |
+| <kbd>Win</kbd>+<kbd>1</kbd>…<kbd>9</kbd> | приложение на панели; с <kbd>Shift</kbd> новое окно |
+| <kbd>Win</kbd>+<kbd>A</kbd> | быстрые параметры |
+| <kbd>Win</kbd>+<kbd>V</kbd> | буфер обмена |
+| <kbd>Alt</kbd>+<kbd>Tab</kbd> | окна |
+| <kbd>Win</kbd>+<kbd>B</kbd> | значки фоновых программ |
 
-The interface sleeps between events, and the compositor moves things at the refresh rate of each screen without it. Processor
-time at rest comes from reading the load for the islands every two seconds, and from the sound wave while music plays.
+Каждую из них можно вернуть Windows в параметрах.
 
-## Privacy
+## Панель задач всегда возвращается
 
-There is no telemetry and no account. One thing is on from the start, and can be switched off under *Settings → About*: a few times a
-day Smooth asks GitHub whether there is a new version. GitHub sees what it sees of every visitor, an address and the name of the program. Everything
-else talks to the network only once you switch it on:
+- Состояние панели задач записывается до того, как её спрячут.
+- Второй маленький процесс ждёт первый. Если Smooth закрыли, уронили или сняли, он возвращает панель задач.
+- Системные файлы не меняются, права администратора не нужны.
+- Если ничего не помогло: `smooth --restore`.
 
-| | |
-|---|---|
-| New versions | nothing about you or your computer, to [GitHub](https://github.com/fursonek/smooth/releases) |
-| Weather | what you type to find your town, then its coordinates, to [Open-Meteo](https://open-meteo.com) |
-| GitHub activity | your public contributions page, once you enter a user name |
-| Calendars | the `.ics` addresses you add |
-| AI plan limits | the `https://` addresses you add, if any |
+## Как поставить
 
-Login codes are found by looking at notifications on your computer, and stay there. The clipboard list, pictures included, is
-a folder on your computer and nothing else. It can be switched off, and leaves out what password managers mark as private. AI plan limits come from files T3 Code and Codex keep on your computer and from the
-status line of Claude Code, which you can connect in the settings; Smooth never signs in anywhere for them. The pictures of
-people in notifications come from the list of notifications Windows keeps.
+Готовый файл этой сборки появляется в [релизах](https://github.com/LOYPing/smooth/releases), когда релиз опубликован. Пока там может лежать предыдущий файл. Тогда программу можно собрать самой:
 
-## Limits from anywhere
-
-*Settings → AI limits → Something else* takes the path of a JSON file or an `https://` address. Whatever can write this
-can put a limit on the bar:
-
-```json
-{
-  "name": "Budget",
-  "windows": [{ "label": "Tokens", "used": 40, "of": 200, "resets_at": "2027-02-01", "minutes": 43200 }]
-}
+```
+cargo build --release -p smooth-shell
 ```
 
-`used` is a percentage unless there is an `of`. `resets_at` is a date or Unix seconds, `minutes` is how long the limit runs; both
-may be left out. For several accounts, give a list of these, or `{"accounts": [...]}`. The file is read again every few minutes.
+Готовый `smooth.exe` лежит в `target\release`.
 
-## Known limits
+```
+smooth.exe --try        рядом с панелью задач Windows, клавиши не забирает
+smooth.exe              заменить панель задач
+smooth.exe --install    скопировать в программы и сделать ярлык
+```
 
-- Virtual desktops and Win+Tab stay with Windows.
-- Night light and casting have no public interface, so those tiles open the page Windows has for them.
-- While a program that runs as administrator is in front, Windows keeps its keys from normal programs, so the Windows key and
-  Alt+Tab behave as usual there.
-- Some parts have only been tested with made-up data, because the computer they were written on does not have the hardware:
-  battery, laptop brightness, joining a Wi-Fi network.
-- Not tried at all: touch screens, input method editors, games in exclusive full screen, ARM64.
+Файл не подписан, поэтому Windows может предупредить при первом запуске. Для сборки нужны [Rust](https://rustup.rs) и средства сборки C++ из Visual Studio.
 
-## The code
+`--quit` закрывает программу, `--uninstall` удаляет её. Настройки лежат в `%LOCALAPPDATA%\Smooth`.
+
+Нужна Windows 11 x64.
+
+Официальные обновления Smooth с GitHub в этой сборке выключены. Она не скачивает чужой `smooth.exe` поверх себя. Номер версии на экране «О программе» заканчивается на `YW+Grok`.
+
+## Что уходит в сеть
+
+Телеметрии и аккаунта нет. Проверка новых версий выключена.
 
 | | |
 |---|---|
-| [`crates/motion`](crates/motion) | springs that can be interrupted at any moment |
-| [`crates/shapes`](crates/shapes) | colours, palettes from a wallpaper, rectangles |
-| [`crates/compose`](crates/compose) | glass, shadows, text and springs on the Windows compositor |
-| [`crates/core`](crates/core) | everything decided without asking Windows; fully unit-tested |
-| [`crates/platform`](crates/platform) | windows, sound, media, notifications, network, taskbar |
-| [`crates/shell`](crates/shell) | the program |
+| Погода | город и его координаты, в [Open-Meteo](https://open-meteo.com) |
+| GitHub | публичная страница вклада, если указано имя |
+| Календари | адреса `.ics`, которые ты добавил |
+| Лимиты ИИ | адреса `https://`, если ты их добавил |
 
-[docs/DESIGN.md](docs/DESIGN.md) explains how it works and why. [CONTRIBUTING.md](CONTRIBUTING.md) says how to change it.
-The film and the banner above are code too: see [`film`](film).
+Буфер обмена хранится только на этом компьютере. Пароли из менеджеров паролей не запоминаются.
 
-## Licence
+## Известные ограничения
 
-The program is free software under the [GNU GPL, version 3](LICENSE). `motion`, `shapes` and `compose` can be used in anything, under
-MIT or Apache 2.0. Weather data by [Open-Meteo](https://open-meteo.com), CC BY 4.0.
+- Виртуальные рабочие столы и Win+Tab остаются у Windows.
+- Ночной свет и трансляция открывают страницу параметров Windows: своего открытого интерфейса у них нет.
+- Пока впереди программа от администратора, клавиша Windows и Alt+Tab работают как обычно.
+- Сенсорные экраны, игры в эксклюзивном полном экране и ARM64 здесь не проверялись.
 
-Smooth is an independent project, not affiliated with or endorsed by Microsoft. Windows is a trademark of Microsoft.
+## Код
+
+| | |
+|---|---|
+| [`crates/motion`](crates/motion) | пружины, которые можно прервать в любой момент |
+| [`crates/shapes`](crates/shapes) | цвета, палитры с обоев, прямоугольники |
+| [`crates/compose`](crates/compose) | стекло, тени, текст и пружины на композиторе Windows |
+| [`crates/core`](crates/core) | всё, что решается без Windows; покрыто тестами |
+| [`crates/platform`](crates/platform) | окна, звук, сеть, уведомления, панель задач, язык ввода |
+| [`crates/shell`](crates/shell) | сама программа |
+
+Как это устроено: [docs/DESIGN.md](docs/DESIGN.md). Как менять: [CONTRIBUTING.md](CONTRIBUTING.md). Что менялось по версиям: [CHANGELOG.md](CHANGELOG.md).
+
+## Лицензия
+
+Программа свободна на условиях [GNU GPL, версия 3](LICENSE). `motion`, `shapes` и `compose` можно брать в любой проект на MIT или Apache 2.0. Данные погоды: [Open-Meteo](https://open-meteo.com), CC BY 4.0.
+
+Smooth не связан с Microsoft. Windows является товарным знаком Microsoft.

@@ -1,7 +1,6 @@
-# Changes
+# Изменения
 
-What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
-those who use Smooth: what they will notice, in plain words.
+Текст под номером версии становится описанием релиза и тем, что программа показывает перед обновлением. Поэтому он написан для тех, кто пользуется Smooth: что они заметят, простыми словами.
 
 ## 0.5.3
 
@@ -71,121 +70,110 @@ those who use Smooth: what they will notice, in plain words.
 
 ## 0.5.0
 
-### New
+### Новое
 
-- Icons of programs in the background can be pinned to the bar. Choose "Pin icons" in quick settings, or go to Settings → Bar → Tray
-  icons.
-- With a bar on every screen, each can show only the apps that have a window there. It is "Open apps" under Settings → Bar.
-- Panels can float beside the bar, so nothing on it moves when they open. Turn on "Floating panels" under Settings → Bar.
-- The preview of a player has buttons for previous, pause and next, and they reach that player and no other.
-- The volume of each app is one click away: the arrow next to the volume in quick settings.
-- The size of the app icons on the bar can be chosen, from 16 to 32 pixels.
-- A middle click can close an app instead of opening a new window. There is a switch for it under Settings → Bar.
-- The disk island can show how busy the disk is instead of the free space.
-- The accent can be the one of Windows. That also follows programs with moving wallpapers when they set it.
-- The brightness of a screen that shows HDR can be changed.
+- Значки фоновых программ можно закрепить на панели. Это «Закрепить значки» в быстрых параметрах или «Параметры → Панель → Значки в трее».
+- Если панель на каждом экране, на ней можно показывать только приложения с окном на этом экране. Это «Открытые приложения» в «Параметры → Панель».
+- Панели могут открываться рядом с полосой, и островки тогда не сдвигаются. Включается в «Параметры → Панель → Панели рядом».
+- В превью плеера есть кнопки назад, пауза и дальше. Они относятся только к этому плееру.
+- Громкость каждой программы открывается стрелкой рядом с общей громкостью в быстрых параметрах.
+- Размер иконок на панели можно выбрать от 16 до 32.
+- Средняя кнопка мыши может закрывать приложение, а не открывать новое окно. Переключатель в «Параметры → Панель».
+- Островок диска может показывать загрузку диска, а не свободное место.
+- Акцент можно взять системный, как в Windows. Он же следует за программами с живыми обоями, когда они его задают.
+- Можно менять яркость экрана с HDR.
 
-### Better
+### Лучше
 
-- Search finds files on all disks when Windows is set to index them.
-- New programs show up in Start within seconds, and uninstalled ones leave it.
-- A click on a notification opens what it is about when the program says where that is.
-- The bar steps aside for more games, not only those from Steam.
-- Another tab or another page of the settings changes only what is new, and the rest no longer blinks. Changing a colour or a size no
-  longer takes you back to the top of the page.
-- Icons in the notification area are sharp.
-- A picture of the wallpaper stands in for the glass on Windows 10, and the icons there are no longer empty boxes. Smooth is still made
-  for Windows 11.
+- Поиск находит файлы на всех дисках, если Windows их индексирует.
+- Новые программы появляются в Пуске за секунды, удалённые из него уходят.
+- Нажатие на уведомление открывает то, о чём оно, если программа сказала, куда вести.
+- Панель уступает место большему числу игр, не только играм Steam.
+- Другая вкладка или другая страница параметров меняет только новое, остальное больше не мигает. Смена цвета или размера больше не возвращает к началу страницы.
+- Значки в области уведомлений стали чёткими.
+- На Windows 10 вместо стекла показывается картинка обоев, и значки там больше не пустые. Smooth по-прежнему сделан для Windows 11.
 
-### Fixed
+### Исправлено
 
-- SourceTree and other programs that show their progress on the taskbar no longer crash at their start.
-- Menus of icons in the background stay open, and the bar no longer covers their last entries.
-- Pinned profiles of Chrome and Brave have their own icon, open, and keep their windows to themselves.
-- The bar comes back over maximized windows that draw their own title bar.
-- Programs that dim the screen or draw on it no longer make the bar go away.
-- Alt+Tab goes to the previous window even when the pointer lies over another one.
-- Turning off the bar on other screens no longer crashes Smooth when the settings are open on one of them.
-- A laptop beside a bigger screen has its brightness back, and a screen that cannot be dimmed no longer dims another one.
-- Events made in other time zones show at the right time. Events on weekdays stay away from the weekend, and those that give their length
-  have one.
-- "timer 1.5h" runs for an hour and a half, not for fifteen hours.
-- A screenshot flies into the pill once, not twice.
-- The preview of a colour stays in sight while you pick it.
+- SourceTree и другие программы, которые рисуют ход работы на панели задач, больше не падают при старте.
+- Меню фоновых значков остаётся открытым, и панель больше не закрывает последние пункты.
+- Закреплённые профили Chrome и Brave имеют свой значок, открываются и держат окна при себе.
+- Панель снова видна поверх развёрнутых окон, которые сами рисуют заголовок.
+- Программы, которые затемняют экран или рисуют на нём, больше не убирают панель.
+- Alt+Tab переходит к предыдущему окну, даже если указатель лежит над другим.
+- Выключение панели на других экранах больше не роняет Smooth, если параметры открыты на одном из них.
+- У ноутбука рядом с большим экраном снова меняется яркость, а экран, который нельзя затемнить, больше не затемняет соседний.
+- События из других часовых поясов показываются в правильное время. События по будням не попадают на выходные, а у тех, где указана длительность, она есть.
+- «timer 1.5h» идёт полтора часа, а не пятнадцать.
+- Снимок экрана прилетает в капсулу один раз, а не два.
+- Образец цвета остаётся на виду, пока его выбирают.
 
-Most of this was made by people who joined in since the last version. Thank you @yanexx01, @W4L0KI, @marotherwise, @ardakrt, @till-tus,
+Большую часть этого сделали люди, которые присоединились после прошлой версии. Спасибо @yanexx01, @W4L0KI, @marotherwise, @ardakrt, @till-tus,
 @AetherLapse, @usopp-sama, @VitorAf0nso, @desmonub, @juminai, @MihCWats, @samu-el, @Kukzze, @yrCodem, @uqruu8, @arex6240,
-@Jnyananjan, @dlndaii, @n3vzery, @electr0x0 and everyone who wrote down what went wrong!
+@Jnyananjan, @dlndaii, @n3vzery, @electr0x0 и всем, кто написал, что пошло не так.
 
 ## 0.4.1
 
-### Fixed
+### Исправлено
 
-- Maximized windows end where the bar begins. The space for the bar was not kept before, so it covered their edge.
-- Pinned programs like Steam and Proton VPN have their icon back, and open with a click.
-- Icons of programs in the background stay in the list. Some of them, Proton VPN for one, were gone after a moment.
-- Windows of programs that run as administrator come back when you click them on the bar.
-- Pins keep the order they have on the Windows taskbar, also when some of the programs are open already.
-- Smooth no longer closes right after its start on some versions of Windows when there are a few notifications.
-- The bar no longer waits for the Windows taskbar to answer. That could make it hang, most of all on older versions of Windows 11.
-- Events that repeat every month show all their dates, and "the second Tuesday" or "the last working day" are understood.
+- Развёрнутые окна заканчиваются там, где начинается панель. Раньше место под панель не держалось, и она закрывала их край.
+- У закреплённых программ вроде Steam и Proton VPN снова есть значок, и они открываются нажатием.
+- Значки фоновых программ остаются в списке. Некоторые, например Proton VPN, через мгновение пропадали.
+- Окна программ от администратора снова выходят вперёд, если нажать их на панели.
+- Закреплённые держат тот же порядок, что на панели задач Windows, даже если часть программ уже открыта.
+- Smooth больше не закрывается сразу после старта на некоторых версиях Windows, когда уведомлений несколько.
+- Панель больше не ждёт ответа панели задач Windows. Из-за этого она могла зависнуть, особенно на старых сборках Windows 11.
+- События, которые повторяются каждый месяц, показывают все свои даты. Понимаются и «второй вторник», и «последний рабочий день».
 
-### Better
+### Лучше
 
-- Win+B goes to the icons of programs in the background. The arrow keys move between them, and Shift+F10 or the menu key opens their
-  menu.
+- Win+B переходит к значкам фоновых программ. Стрелки двигают выбор, Shift+F10 или клавиша меню открывают их меню.
 
-Most of this comes from people who found the cause or sent the fix. Thank you @sakazux, @sh-ayu, @pyrosensei, @pabloescobar-reborn,
-@sivasaiboggu and @MortezaFp!
+Большая часть этого пришла от людей, которые нашли причину или прислали исправление. Спасибо @sakazux, @sh-ayu, @pyrosensei, @pabloescobar-reborn,
+@sivasaiboggu и @MortezaFp!
 
 ## 0.4.0
 
-### New
+### Новое
 
-- Win+V opens what you copied: texts, links, colours, files, and pictures large enough to see. Type to search, and Enter puts it
-  right where you were typing. What you need often can be kept for good.
-- A screenshot flies into the pill and waits there for a few seconds. Drag it into a chat or a folder, or point at it for a closer
-  look and draw on it. It goes away by itself and stays in the list. If you would rather not see it, there is a switch under
-  *Settings → Notifications*.
-- Everything in the list can be dragged out into any program.
+- Win+V открывает скопированное: тексты, ссылки, цвета, файлы и картинки, которые можно рассмотреть. Можно искать набором, Enter вставляет туда, где ты печатал. Нужное часто можно сохранить насовсем.
+- Снимок экрана прилетает в капсулу и ждёт там несколько секунд. Его можно перетащить в чат или папку, навести для крупного вида и порисовать. Сам он уходит и остаётся в списке. Если видеть его не хочется, есть переключатель в «Параметры → Уведомления».
+- Всё из списка можно перетащить в любую программу.
 
-### Better
+### Лучше
 
-- The bar no longer comes out over a game or a video in full screen when the pointer gets to the edge of the screen.
+- Панель больше не выезжает поверх игры или видео на весь экран, когда указатель доходит до края.
 
 ## 0.3.1
 
-### Better
+### Лучше
 
-- A program started from Start, from search or from the bar has the keyboard at once. Before, you often had to click into it first,
-  most of all with browsers.
+- Программа, запущенная из Пуска, поиска или с панели, сразу получает клавиатуру. Раньше часто приходилось сначала щёлкнуть в неё, особенно в браузерах.
 
 ## 0.3.0
 
-### New
+### Новое
 
-- The menu of an app in Start and in search opens the location of its file, and uninstalls it after a question. Apps from the Store
-  also have a way to their settings there.
-- The menu of an app on the bar opens the location of its file too.
+- Меню приложения в Пуске и в поиске открывает папку его файла и удаляет программу после вопроса. У приложений из Магазина там же есть путь к их параметрам.
+- Меню приложения на панели тоже открывает папку его файла.
 
-### Better
+### Лучше
 
-- Menus over a panel are frosted, so that the text under them no longer shines through.
+- Меню поверх панели матовые, текст под ними больше не просвечивает.
 
 ## 0.2.0
 
-The first version to download, and the first that can replace itself with the next one.
+Первая версия, которую можно скачать, и первая, которая умеет заменить себя следующей.
 
-### New
+### Новое
 
-- Smooth looks for new versions. The pill says when there is one, a click shows what is new, and one more click brings it. If the
-  new version does not start, the old one takes its place again.
-- Windows can be moved by dragging their preview out of the bar, also to another screen.
-- The agents of T3 Code can speak up in the pill when they need an answer. It is off until you switch it on under Notifications.
-- Apps found by searching can be pinned to Start.
+- Smooth ищет новые версии. Капсула говорит, когда такая есть, нажатие показывает, что нового, ещё одно нажатие ставит её. Если новая версия не запускается, на место возвращается старая.
+- Окно можно перенести, если вытащить его превью с панели, в том числе на другой экран.
+- Агенты T3 Code могут сказать в капсуле, когда им нужен ответ. Это выключено, пока не включишь в уведомлениях.
+- Приложения, найденные поиском, можно закрепить в Пуске.
 
-### Better
+### Лучше
 
-- Alt+Tab lays windows out wider than tall, so two or three of them are next to each other.
-- A bar that hides comes back faster, and spreads out from where the pointer is.
-- AI limits take less room: small rings on the bar, everything else after a click.
+- Alt+Tab раскладывает окна шире, чем выше, поэтому два или три стоят рядом.
+- Спрятанная панель возвращается быстрее и раскрывается оттуда, где указатель.
+- Лимиты ИИ занимают меньше места: маленькие кольца на панели, остальное после нажатия.

@@ -1,3 +1,5 @@
 /target/
 *.pdb
 /out/
+/JOURNAL.md
+/_probe_media.ps1
