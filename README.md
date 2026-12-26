@@ -67,7 +67,9 @@
 
 ## Как поставить
 
-Готовый файл этой сборки появляется в [релизах](https://github.com/LOYPing/smooth/releases), когда релиз опубликован. Пока там может лежать предыдущий файл. Тогда программу можно собрать самой:
+Скачать установщик: [smooth.exe 0.5.3 YW+Grok](https://github.com/LOYPing/smooth/releases/download/v0.5.3/smooth.exe). Все релизы лежат на [странице релизов](https://github.com/LOYPing/smooth/releases).
+
+Если нужно собрать самой:
 
 ```
 cargo build --release -p smooth-shell
