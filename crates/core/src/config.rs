@@ -132,6 +132,8 @@ pub struct Config {
     pub games: Games,
     pub feeds: Feeds,
     pub ai: Ai,
+    /// Settings that have already been shown with a "New" mark.
+    pub news_seen: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -424,6 +426,7 @@ impl Config {
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
+            news_seen: t.get("news_seen").and_then(|v| v.clone().try_into().ok()).unwrap_or_default(),
         };
         c.repair();
         c

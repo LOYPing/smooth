@@ -95,6 +95,8 @@ pub enum Tick {
     Media,
     /// A floating island may need to step off the edge.
     Yield,
+    /// The window in front may have changed its keyboard layout.
+    Input,
 }
 
 struct TrayMenu {
@@ -337,7 +339,7 @@ impl App {
         a.wallpaper();
         a.power();
         let now = Instant::now();
-        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look, Tick::Yield] {
+        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look, Tick::Yield, Tick::Input] {
             a.at(t, now);
         }
         a.arrived();
@@ -453,6 +455,7 @@ impl App {
                 });
             }
         }
+        self.note_settings_news();
         if !wanted.is_empty() {
             self.thin_out();
         }
@@ -684,6 +687,20 @@ impl App {
                 }
             }
             Tick::Yield => self.yield_islands(),
+            Tick::Input => {
+                self.read_input();
+                self.after(Tick::Input, 300);
+            }
+        }
+    }
+
+    pub(crate) fn read_input(&mut self) {
+        let layouts = os::inputlang::layouts();
+        let layout = os::inputlang::current();
+        if self.st.layouts != layouts || self.st.layout != layout {
+            self.st.layouts = layouts;
+            self.st.layout = layout;
+            self.dirty |= topic::INPUT;
         }
     }
 
@@ -1542,6 +1559,10 @@ impl App {
 
     /// Open a panel. `from`: what it belongs to; found out when not given.
     pub fn open(&mut self, what: What, monitor: Option<isize>, from: Option<Rect>) {
+        if matches!(self.panel(), Some(What::Settings(_))) && self.panel() != Some(&what) {
+            self.note_settings_news();
+            self.keep_settings_news();
+        }
         self.clear_tray_menu();
         self.close_menu();
         self.cancel(Tick::Unhover);
@@ -1665,6 +1686,10 @@ impl App {
         self.clear_tray_menu();
         self.close_menu();
         self.shown.tip = None;
+        if matches!(self.panel(), Some(What::Settings(_))) {
+            self.note_settings_news();
+            self.keep_settings_news();
+        }
         let Some(p) = self.shown.panel.take() else { return };
         self.commit_field();
         self.set_field(None);
@@ -1996,6 +2021,35 @@ impl App {
     }
 
     // Settings and files.
+
+    /// A new settings row counts as found once it has been on screen.
+    pub(crate) fn note_settings_news(&mut self) {
+        let Some(panel) = self.shown.panel.as_ref() else { return };
+        if !matches!(panel.what, What::Settings(_)) {
+            return;
+        }
+        let monitor = panel.monitor;
+        let Some(ids) = self.screen(monitor).and_then(|s| s.surface(Slot::Sheet)).map(|s| s.page.news_in_view()) else { return };
+        for id in ids {
+            if !self.st.news_found.iter().any(|s| s == id) {
+                self.st.news_found.push(id.to_string());
+            }
+        }
+    }
+    /// Leaving the page takes the "New" marks off what was found.
+    fn keep_settings_news(&mut self) {
+        let found = std::mem::take(&mut self.st.news_found);
+        if found.is_empty() {
+            return;
+        }
+        self.set(move |c| {
+            for id in found {
+                if !c.news_seen.iter().any(|s| s == &id) {
+                    c.news_seen.push(id);
+                }
+            }
+        });
+    }
 
     /// Change the settings and do whatever follows from the change.
     pub fn set(&mut self, f: impl FnOnce(&mut Config)) {

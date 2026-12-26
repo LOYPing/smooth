@@ -75,6 +75,8 @@ pub enum Menu {
     Uninstall(String),
     File(String),
     Bar,
+    /// Installed keyboard layouts.
+    Input,
     Power,
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
@@ -211,6 +213,8 @@ pub enum Act {
     Mixer,
     Mute,
     MuteApp(String, bool),
+    /// Switch the window in front to this keyboard layout.
+    InputLang(isize),
     Mode(os::power::Mode),
     Plan(u128),
     Tray(usize),
@@ -381,6 +385,9 @@ pub struct State {
     pub mode: Option<os::power::Mode>,
     pub plans: Vec<os::power::Plan>,
     pub in_use: os::privacy::InUse,
+    /// Keyboard layouts, and the one the window in front is using.
+    pub layouts: Vec<os::inputlang::Layout>,
+    pub layout: Option<os::inputlang::Layout>,
 
     pub stats: os::stats::Stats,
     pub cpu: VecDeque<f32>,
@@ -435,6 +442,8 @@ pub struct State {
     pub main: isize,
     pub claude_ready: bool,
     pub autostart: bool,
+    /// New settings that have been on screen during this visit.
+    pub news_found: Vec<String>,
 }
 
 impl State {
@@ -474,6 +483,8 @@ impl State {
             mode: None,
             plans: vec![],
             in_use: Default::default(),
+            layouts: os::inputlang::layouts(),
+            layout: os::inputlang::current(),
             stats: Default::default(),
             cpu: Default::default(),
             traffic: Default::default(),
@@ -517,6 +528,7 @@ impl State {
             main: 0,
             claude_ready: false,
             autostart: false,
+            news_found: vec![],
         }
     }
     pub fn today(&self) -> Date {

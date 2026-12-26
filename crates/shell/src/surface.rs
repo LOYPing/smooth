@@ -6,7 +6,7 @@ use crate::views;
 use smooth_compose::glass::{fade, go, scale, zoom};
 use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Wave};
 use smooth_compose::play;
-use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
+use smooth_compose::{Backdrop, Gfx, Glass, GlassStyle, Layer, Shape};
 use smooth_core::color::Color;
 use smooth_core::config::Edge;
 use smooth_core::{rect, Rect};
@@ -105,15 +105,23 @@ impl Body {
             }
             let l = &self.strips[&i];
             let out = &mut self.out;
-            l.paint(self.area.w, h, k, |p| {
-                p.inner(rect(0.0, -y, self.area.w, self.total), |p| {
+            // Neighbour strips must share a pixel edge. Rounding the offset and
+            // ceiling the height used to overlap by 1px, and the card fill
+            // painted twice showed as a stripe across the row.
+            let top = (y * k).round();
+            let bot = ((y + h) * k).round().max(top + 1.0);
+            let px_w = (self.area.w * k).ceil().max(1.0) as i32;
+            let px_h = (bot - top) as i32;
+            let dip_h = px_h as f32 / k;
+            let content_y = top / k;
+            l.paint_px((px_w, px_h), k, (self.area.w, dip_h), |p| {
+                p.inner(rect(0.0, -content_y, self.area.w, self.total), |p| {
                     let mut ui = Ui::new(p, cx.st, cx.ctx);
                     views::body(&mut ui, w);
                     *out = ui.out;
                 })
             })?;
             if fresh {
-                let top = (y * k).round();
                 l.visual.SetOffset(Vector3 { X: 0.0, Y: top, Z: 0.0 })?;
                 if self.limit() > 0.0 {
                     soft_edges(cx.gfx, l, &self.scroller.cast()?, top, self.area.h * k, self.total * k, 26.0 * k)?;
@@ -610,6 +618,11 @@ impl Page {
         self.wave.is_some()
     }
 
+    /// New settings whose rows are in the scrolled view.
+    pub fn news_in_view(&self) -> Vec<&'static str> {
+        let Some(b) = &self.body else { return vec![] };
+        b.out.news.iter().filter(|(_, r)| r.bottom() > b.scroll + 2.0 && r.y < b.scroll + b.area.h - 2.0).map(|(id, _)| *id).collect()
+    }
     /// What is at a point of the page. Later spots lie on top of earlier ones.
     pub fn hit(&self, x: f32, y: f32) -> Option<Place> {
         if let Some(b) = self.body.as_ref().filter(|b| b.area.contains(x, y)) {
@@ -786,6 +799,16 @@ pub struct Surface {
     pub rect: Rect,
 }
 
+/// Settings sit over whatever is on the desktop. Live glass at a low tint lets that
+/// background cut through the rows as a vertical band, so the sheet itself is solid.
+fn style_for(style: &GlassStyle, what: &What) -> GlassStyle {
+    GlassStyle {
+        backdrop: if matches!(what, What::Settings(_)) { Backdrop::Solid } else { style.backdrop.clone() },
+        shadow: style.shadow.clone(),
+        shadow_reach: style.shadow_reach,
+    }
+}
+
 impl Surface {
     /// `anchor`: the point that stays while the glass grows.
     pub fn new(cx: &Cx, style: &GlassStyle, overlay: (f32, f32), what: &What, r: Rect, anchor: (f32, f32)) -> Result<Surface> {
@@ -793,7 +816,7 @@ impl Surface {
         if matches!(what, What::Menu(_)) {
             glass.over()?;
         }
-        glass.style(style, &cx.st.pal)?;
+        glass.style(&style_for(style, what), &cx.st.pal)?;
         glass.set_anchor(anchor.0, anchor.1)?;
         let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
         s.glass.move_to(s.shape(cx, r), None)?;
@@ -854,7 +877,7 @@ impl Surface {
     }
     /// Colours or sizes changed: start over, without a transition.
     pub fn redo(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {
-        self.glass.style(style, &cx.st.pal)?;
+        self.glass.style(&style_for(style, &self.what), &cx.st.pal)?;
         for (p, _) in self.old.drain(..) {
             p.remove(&self.glass);
         }

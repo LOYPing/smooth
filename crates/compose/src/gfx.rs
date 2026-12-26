@@ -144,6 +144,11 @@ impl Layer {
     /// Paint `w`×`h` DIPs at `scale`. The surface is reused while the size stays the same.
     pub fn paint(&self, w: f32, h: f32, scale: f32, draw: impl FnOnce(&mut Painter)) -> Result<()> {
         let px = ((w * scale).ceil().max(1.0) as i32, (h * scale).ceil().max(1.0) as i32);
+        self.paint_px(px, scale, (w, h), draw)
+    }
+    /// Paint a surface of exactly `px` pixels. The painter still works in the DIP size `dip`.
+    pub fn paint_px(&self, px: (i32, i32), scale: f32, dip: (f32, f32), draw: impl FnOnce(&mut Painter)) -> Result<()> {
+        let px = (px.0.max(1), px.1.max(1));
         unsafe {
             let mut slot = self.surface.borrow_mut();
             if slot.is_none() {
@@ -168,7 +173,7 @@ impl Layer {
             let base = Matrix3x2 { M11: scale, M12: 0.0, M21: 0.0, M22: scale, M31: at.x as f32, M32: at.y as f32 };
             dc.SetTransform(&base);
             dc.Clear(None);
-            draw(&mut Painter::new(&dc, &self.gfx, base, scale, (w, h)));
+            draw(&mut Painter::new(&dc, &self.gfx, base, scale, dip));
             interop.EndDraw()?;
             self.painted.set(self.gfx.generation());
             Ok(())

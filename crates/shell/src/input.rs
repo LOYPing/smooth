@@ -634,6 +634,7 @@ impl App {
             let what = s.what.clone();
             s.page.scroll(cx, &what, -delta as f32 / 120.0 * NOTCH)
         });
+        self.note_settings_news();
         self.hover = None;
         self.point(n, Some((x, y)));
         self.point_clip();

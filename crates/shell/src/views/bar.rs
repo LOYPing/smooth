@@ -11,6 +11,23 @@ use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, tr, weekday_short};
 use smooth_core::{rect, Rect};
 
+/// Short mark of a keyboard layout. Russian interface writes РУС, otherwise the Windows tag.
+pub fn layout_tag(layout: &smooth_platform::inputlang::Layout) -> String {
+    let primary = layout.lang & 0x3ff;
+    if smooth_core::i18n::russian() {
+        match primary {
+            0x09 => return "ENG".into(),
+            0x19 => return "РУС".into(),
+            0x22 => return "УКР".into(),
+            0x15 => return "POL".into(),
+            _ => {}
+        }
+    } else if primary == 0x09 {
+        return "ENG".into();
+    }
+    if layout.tag.is_empty() { "??".into() } else { layout.tag.clone() }
+}
+
 pub const H: f32 = 40.0;
 pub const PILL_H: f32 = 46.0;
 pub const SLOT: f32 = 42.0;
@@ -315,6 +332,15 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.sized(&format!("{}%", b.percent), "88%", 12.5, 400, c.dim);
                 }
             });
+            if st.layouts.len() > 1 {
+                if let Some(layout) = &st.layout {
+                    let tag = layout_tag(layout);
+                    let name = layout.name.clone();
+                    chunk(f, tr("Input language"), name, Act::Open(What::Menu(Menu::Input)), &mut |f| {
+                        f.sized(&tag, "ENG", 12.5, 600, c.text);
+                    });
+                }
+            }
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
             chunk(f, tr("Home"), now, Act::Toggle(What::Home), &mut |f| {
                 f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);

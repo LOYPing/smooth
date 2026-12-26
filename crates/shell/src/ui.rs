@@ -169,6 +169,8 @@ pub struct Out {
     pub marquee: Option<(Rect, String, TextStyle)>,
     /// Text fields: where the text starts, how wide it is, its size.
     pub edits: Vec<(Field, Rect, f32)>,
+    /// Settings rows still marked as new, in the coordinates of the list.
+    pub news: Vec<(&'static str, Rect)>,
 }
 
 pub struct Ui<'a, 'p> {

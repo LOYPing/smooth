@@ -299,6 +299,10 @@ impl App {
                 let _ = self.to.audio.send(audio::Cmd::Watch(self.st.mixer));
                 self.dirty |= topic::SOUND;
             }
+            Act::InputLang(id) => {
+                smooth_platform::inputlang::choose(id);
+                self.read_input();
+            }
             Act::Mute => {
                 self.st.sound.muted ^= true;
                 let _ = self.to.audio.send(audio::Cmd::ToggleMute);

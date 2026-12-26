@@ -84,6 +84,16 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
         Menu::File(path) => {
             vec![i(g::WINDOW, tr("Open"), Act::Url(path.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())), i(g::COPY, tr("Copy the path"), Act::Copy(path.clone()))]
         }
+        Menu::Input => {
+            let now = st.layout.as_ref().map(|l| l.id);
+            st.layouts
+                .iter()
+                .map(|l| {
+                    let mark = if now == Some(l.id) { "✓ " } else { "" };
+                    i(g::KEYBOARD, &format!("{mark}{}  {}", crate::views::bar::layout_tag(l), l.name), Act::InputLang(l.id))
+                })
+                .collect()
+        }
         Menu::Bar => {
             let mut v = vec![];
             if st.update.newer().is_some() {

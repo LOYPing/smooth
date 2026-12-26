@@ -9,6 +9,7 @@ pub mod audio;
 pub mod clipboard;
 pub mod files;
 pub mod image;
+pub mod inputlang;
 pub mod keys;
 pub mod media;
 pub mod net;

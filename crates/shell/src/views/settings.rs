@@ -54,6 +54,14 @@ pub fn draw(ui: &mut Ui, p: Page) {
         let mut q = r.inset(11.0, 0.0);
         ui.p.icon(gl, q.cut_left(18.0), 15.0, if on { c.accent } else { c.dim });
         q.cut_left(11.0);
+        if page_has_news(ui.st, x) {
+            let label = tr("New");
+            let w = ui.p.measure(label, 10.5, 600) + 10.0;
+            let pill = rect(r.right() - w - 8.0, r.cy() - 8.0, w, 16.0);
+            ui.p.fill(pill, 8.0, c.accent.alpha(0.22));
+            ui.center(label, pill, 10.5, 600, c.accent);
+            q.w = (pill.x - 6.0 - q.x).max(24.0);
+        }
         ui.text(name, q, 13.0, if on { 600 } else { 400 }, c.text);
         if x == Page::About && ui.st.update.newer().is_some() {
             ui.p.circle(r.right() - 14.0, r.cy(), 3.5, c.accent);
@@ -67,7 +75,7 @@ pub fn draw(ui: &mut Ui, p: Page) {
     a.cut_top(8.0);
     // Measure the page by laying it out without painting.
     let h = {
-        let mut l = List { ui, a: rect(0.0, 0.0, a.w, 1e5), dry: true };
+        let mut l = List { ui, a: rect(0.0, 0.0, a.w, 1e5), dry: true, news: None };
         rows(&mut l, p);
         1e5 - l.a.h
     };
@@ -76,13 +84,14 @@ pub fn draw(ui: &mut Ui, p: Page) {
 
 pub fn body(ui: &mut Ui, p: Page) {
     let a = ui.p.area();
-    rows(&mut List { ui, a, dry: false }, p);
+    rows(&mut List { ui, a, dry: false, news: None }, p);
 }
 
 struct List<'u, 'a, 'p> {
     ui: &'u mut Ui<'a, 'p>,
     a: Rect,
     dry: bool,
+    news: Option<&'static str>,
 }
 
 type Pick<'x> = (&'x str, bool, Change);
@@ -99,7 +108,33 @@ impl List<'_, '_, '_> {
     fn row(&mut self, title: &str, sub: &str, ctl: f32) -> Option<Rect> {
         self.card(title, sub, ctl).map(|r| r.inset(ROW_PAD, 0.0))
     }
+    fn news(&mut self, id: &'static str) {
+        self.news = Some(id);
+    }
+    fn fresh(&self, id: &str) -> bool {
+        !self.ui.st.cfg.news_seen.iter().any(|s| s == id)
+    }
+    fn show_news(&mut self, id: &'static str, card: Rect, title: &str, sub: &str, ctl: f32) {
+        if !self.fresh(id) {
+            return;
+        }
+        self.ui.out.news.push((id, card));
+        let label = tr("New");
+        let w = self.ui.p.measure(label, 11.0, 600) + 12.0;
+        let title_w = self.ui.p.measure(title, 13.5, 400);
+        let after = card.x + ROW_PAD + title_w + 8.0;
+        let pills = if ctl > 0.0 { card.right() - ROW_PAD - ctl } else { card.right() - ROW_PAD };
+        let x = if after + w + 8.0 <= pills { after } else { pills - w - 8.0 };
+        if x + w > card.right() - 8.0 || x < card.x + ROW_PAD {
+            return;
+        }
+        let y = if sub.is_empty() { card.cy() - 9.0 } else { card.y + 11.0 };
+        let r = rect(x, y, w, 18.0);
+        self.ui.p.fill(r, 9.0, self.ui.c.accent.alpha(0.22));
+        self.ui.center(label, r, 11.0, 600, self.ui.c.accent);
+    }
     fn card(&mut self, title: &str, sub: &str, ctl: f32) -> Option<Rect> {
+        let news = self.news.take();
         let text_w = (self.a.w - 2.0 * ROW_PAD - ctl - 14.0).max(40.0);
         let sub_h = if sub.is_empty() { 0.0 } else { self.ui.p.shared().measure(sub, 12.0, 400, Some(text_w)).1.max(16.0) };
         let tall = sub_h > 18.0;
@@ -117,6 +152,9 @@ impl List<'_, '_, '_> {
         } else {
             self.ui.text(title, rect(q.x, q.y + if tall { 10.0 } else { 9.0 }, w, 20.0), 13.5, 400, c.text);
             self.ui.para(sub, rect(q.x, q.y + if tall { 30.0 } else { 29.0 }, w, sub_h + 2.0), 12.0, c.faint);
+        }
+        if let Some(id) = news {
+            self.show_news(id, r, title, sub, ctl);
         }
         Some(r)
     }
@@ -140,6 +178,7 @@ impl List<'_, '_, '_> {
         }
     }
     fn pick(&mut self, title: &str, sub: &str, items: &[Pick]) {
+        let news = self.news.take();
         let widths: Vec<f32> = items.iter().map(|i| self.ui.p.measure(i.0, 12.5, 600) + 24.0).collect();
         let group = widths.iter().sum::<f32>() + 8.0 * items.len().saturating_sub(1) as f32;
         let row_w = self.a.w - 2.0 * ROW_PAD;
@@ -164,6 +203,9 @@ impl List<'_, '_, '_> {
         }
         let c = self.ui.c;
         self.ui.p.fill(r, ROW_RADIUS, c.card);
+        if let Some(id) = news {
+            self.show_news(id, r, title, sub, if beside { group } else { 0.0 });
+        }
         let q = r.inset(ROW_PAD, 0.0);
         if beside {
             if sub.is_empty() {
@@ -236,12 +278,35 @@ pub fn island_name(i: Island) -> &'static str {
     }
 }
 
+fn news_ready(st: &State, id: &str) -> bool {
+    match id {
+        "apps_on" => st.cfg.bar.all_screens,
+        "bar_mode" => st.cfg.bar.hide == Hide::Never,
+        "disk" => st.cfg.bar.order.contains(&Island::Disk),
+        "cursor" => smooth_platform::cursor::present() || st.cursor().is_some(),
+        _ => true,
+    }
+}
+
+fn page_has_news(st: &State, p: Page) -> bool {
+    let ids: &[&str] = match p {
+        Page::General => &["language"],
+        Page::Look => &["accent"],
+        Page::Bar => &["apps_on", "floating_panels", "bar_mode", "tray_icons", "clips", "disk", "middle_click", "icon_size"],
+        Page::Search => &["yandex"],
+        Page::Alerts => &["cursor"],
+        _ => &[],
+    };
+    ids.iter().any(|id| news_ready(st, id) && !st.cfg.news_seen.iter().any(|s| s == id))
+}
+
 fn rows(l: &mut List, p: Page) {
     let st = l.ui.st;
     let cfg = &st.cfg;
     match p {
         Page::General => {
             l.section(tr("Basics"));
+            l.news("language");
             l.pick(tr("Language"), "", picks!(cfg.general.language, general.language; tr("Automatic") => Lang::Auto, "English" => Lang::En, "Polski" => Lang::Pl, "Русский" => Lang::Ru));
             l.field(tr("What to call you"), "", Field::Name, st.user.split(' ').next().unwrap_or(""));
             l.pick(tr("Size"), "", picks!(cfg.general.size, general.size; tr("Small") => Size::Small, tr("Normal") => Size::Normal, tr("Large") => Size::Large, tr("Larger") => Size::Larger));
@@ -264,6 +329,7 @@ fn rows(l: &mut List, p: Page) {
                 let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
                 l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
             }
+            l.news("accent");
             accent(l);
             l.field(tr("Typeface"), tr("Name of an installed font; empty for the system one"), Field::Font, "Segoe UI");
             l.section(tr("Motion"));
@@ -280,12 +346,14 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
             if cfg.bar.all_screens {
+                l.news("apps_on");
                 l.pick(
                     tr("Open apps"),
                     tr("On the bar of each screen"),
                     picks!(cfg.bar.apps_on, bar.apps_on; tr("All") => AppsOn::Everywhere, tr("All on main") => AppsOn::MainAndOwn, tr("Only its own") => AppsOn::Own),
                 );
             }
+            l.news("floating_panels");
             l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
             l.pick(
                 tr("Hide by itself"),
@@ -293,7 +361,9 @@ fn rows(l: &mut List, p: Page) {
                 picks!(cfg.bar.hide, bar.hide; tr("Never") => Hide::Never, tr("When in the way") => Hide::Covered, tr("Always") => Hide::Always),
             );
             match cfg.bar.hide {
-                Hide::Never => l.pick(
+                Hide::Never => {
+                    l.news("bar_mode");
+                    l.pick(
                     tr("Bar mode"),
                     if cfg.bar.reserve_space {
                         tr("A full-width band: maximised windows end above it, the gaps beside the islands stay empty")
@@ -301,22 +371,30 @@ fn rows(l: &mut List, p: Page) {
                         tr("Only the islands take space: the gaps are desktop, maximised windows go under the islands")
                     },
                     picks!(cfg.bar.reserve_space, bar.reserve_space; tr("Strip") => true, tr("Floating") => false),
-                ),
+                    );
+                }
                 Hide::Covered => l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume.")),
                 Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
             }
             l.section(tr("Islands"));
             l.note(tr("Drag islands along the bar to arrange them."));
+            l.news("tray_icons");
             l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
             for i in Island::ALL.iter().copied().filter(|i| !i.fixed() && *i != Island::Tray) {
                 let on = cfg.bar.order.contains(&i);
+                if i == Island::Clips {
+                    l.news("clips");
+                }
                 l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
             }
             if cfg.bar.order.contains(&Island::Disk) {
+                l.news("disk");
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }
             l.section(tr("Apps"));
+            l.news("middle_click");
             l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);
+            l.news("icon_size");
             if let Some(q) = l.row(tr("App icon size"), "", 250.0) {
                 let size = cfg.bar.icon_size;
                 let slider = rect(q.right() - 198.0, q.cy() - 14.0, 132.0, 28.0);
@@ -344,6 +422,7 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Search => {
             l.section(tr("Search"));
+            l.news("yandex");
             l.pick(
                 tr("Search the web with"),
                 "",
@@ -376,6 +455,7 @@ fn rows(l: &mut List, p: Page) {
                 picks!(cfg.alerts.agents, alerts.agents; tr("Off") => Agents::Off, tr("When needed") => Agents::Needed, tr("Also when done") => Agents::All),
             );
             if cursor {
+                l.news("cursor");
                 l.toggle(
                     tr("Watch Cursor agents"),
                     tr("Only the name and state on this computer. Messages are not read and nothing is sent."),

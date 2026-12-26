@@ -3,6 +3,17 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.5.3
+
+### Новое
+
+- На панели, рядом с часами, виден язык ввода. Нажатие открывает список установленных раскладок, и язык можно сменить.
+- В параметрах у новых пунктов стоит пометка «Новое». Она снимается, когда пункт побывал на экране и страница закрыта.
+
+### Лучше
+
+- В параметрах больше нет полосы, которая при крупном размере шла через всю строку.
+
 ## 0.5.2
 
 ### Новое
@@ -105,8 +116,6 @@ those who use Smooth: what they will notice, in plain words.
 Most of this was made by people who joined in since the last version. Thank you @yanexx01, @W4L0KI, @marotherwise, @ardakrt, @till-tus,
 @AetherLapse, @usopp-sama, @VitorAf0nso, @desmonub, @juminai, @MihCWats, @samu-el, @Kukzze, @yrCodem, @uqruu8, @arex6240,
 @Jnyananjan, @dlndaii, @n3vzery, @electr0x0 and everyone who wrote down what went wrong!
-=======
->>>>>>> 5836c3f (Keep the music widget in place when the track changes, and call this build 0.5.1.)
 
 ## 0.4.1
 
