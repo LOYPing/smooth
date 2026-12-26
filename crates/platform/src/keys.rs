@@ -136,8 +136,11 @@ impl Machine {
                         (self.win, self.used, self.kept) = (true, false, false);
                     }
                 } else {
+                    // Count a tap only when this key was pressed. Other programs inject a lone
+                    // Win release after their own Alt shortcuts, and that used to open Start.
+                    let held = self.win || was;
                     self.win = false;
-                    if !self.used && (on.win || self.kept) {
+                    if held && !self.used && (on.win || self.kept) {
                         out.mask = true;
                         if !self.kept {
                             out.key = Some(Key::Win);
@@ -337,6 +340,11 @@ mod tests {
         let v = run(&mut Machine::default(), &ALL, &[(LWIN, true), (LWIN, true), (LWIN, false)]);
         assert_eq!(v[2], Verdict { swallow: false, mask: true, key: Some(Key::Win) });
         assert!(v.iter().all(|v| !v.swallow));
+    }
+    #[test]
+    fn a_win_release_without_a_press_does_not_open_start() {
+        let v = run(&mut Machine::default(), &ALL, &[(LWIN, false), (VK_RWIN.0, false)]);
+        assert!(v.iter().all(|v| *v == Verdict::default()));
     }
     #[test]
     fn windows_shortcuts_stay_with_windows() {
