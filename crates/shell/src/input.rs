@@ -67,6 +67,7 @@ impl App {
                         self.point(n, None);
                     }
                 }
+                self.swipe_left();
             }
             Ev::Press(h, b, x, y) => self.press(h, b, x, y),
             Ev::Release(h, b, x, y) => self.release(h, b, x, y),
@@ -97,6 +98,8 @@ impl App {
         let pos = (self.screens[n].m.x + x, self.screens[n].m.y + y);
         self.last = pos;
         self.yield_islands();
+        let (sx, sy) = self.screens[n].point(x, y);
+        self.swipe_move(n, sx, sy);
         if self.switch_cursor.is_some() && pointer_moved(&mut self.switch_cursor, pos) && matches!(self.hover, Some((_, Slot::Sheet, _))) {
             // Re-evaluate hover if a synthetic move already cached the spot under the still cursor.
             self.hover = None;

@@ -3,7 +3,7 @@
 <h1 align="center">Smooth</h1>
 <p align="center">Сборка YW+Grok для Windows 11: стеклянная панель вместо панели задач, Пуск, Alt+Tab и быстрые параметры.</p>
 
-<p align="center"><strong>0.5.3 YW+Grok</strong> · русский интерфейс · без чужих обновлений поверх этой сборки</p>
+<p align="center"><strong>0.5.4 YW+Grok</strong> · русский интерфейс · без чужих обновлений поверх этой сборки</p>
 
 ![Панель этой сборки: язык ввода РУС рядом с часами](docs/images/ru-bar.png)
 
@@ -67,7 +67,7 @@
 
 ## Как поставить
 
-Скачать установщик: [smooth.exe 0.5.3 YW+Grok](https://github.com/LOYPing/smooth/releases/download/v0.5.3/smooth.exe). Все релизы лежат на [странице релизов](https://github.com/LOYPing/smooth/releases).
+Скачать установщик: [smooth.exe 0.5.4 YW+Grok](https://github.com/LOYPing/smooth/releases/download/v0.5.4/smooth.exe). Все релизы лежат на [странице релизов](https://github.com/LOYPing/smooth/releases).
 
 Если нужно собрать самой:
 

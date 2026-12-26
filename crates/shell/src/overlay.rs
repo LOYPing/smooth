@@ -183,6 +183,9 @@ pub struct Overlay {
     hide_at: Option<Instant>,
     /// The island that stepped off the edge so the window under it can be clicked.
     ducked: Option<Island>,
+    /// A swipe put every island away, and when a timed swipe brings them back.
+    held_off: bool,
+    held_until: Option<Instant>,
 }
 
 impl Overlay {
@@ -243,6 +246,8 @@ impl Overlay {
             kept_off: false,
             hide_at: None,
             ducked: None,
+            held_off: false,
+            held_until: None,
         };
         win::visible(show, true);
         win::visible(input, true);
@@ -573,6 +578,17 @@ impl Overlay {
             v.push((0, y, self.m.w, y + strip, 0));
         }
         let floating = !st.cfg.bar.reserve_space;
+        if st.cfg.bar.swipe && self.side == Side::Here {
+            if let Some((left, right)) = self.swipe_span() {
+                let band = 16.0;
+                let r = match st.cfg.bar.edge {
+                    Edge::Bottom => rect(left, self.ctx.h - band, right - left, band),
+                    Edge::Top => rect(left, 0.0, right - left, band),
+                };
+                let r = px(r, k);
+                v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, 0));
+            }
+        }
         if !floating {
             let resting: Vec<Rect> = self.bar.iter().filter(|b| self.side.shows(b.0) && matches!(b.1.what, What::Island(_))).map(|b| b.1.rect).collect();
             for r in resting {
@@ -581,7 +597,7 @@ impl Overlay {
             }
         }
         for (i, s) in self.bar.iter().filter(|b| self.side.shows(b.0)) {
-            if floating && self.ducked == Some(*i) {
+            if (floating && self.ducked == Some(*i)) || self.held_off {
                 let r = px(self.lip(st, s.rect), k);
                 v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, 0));
                 continue;
@@ -618,7 +634,8 @@ impl Overlay {
     fn place_duck(&self, st: &State, motion: Motion, duck: Option<Island>) {
         for (i, s) in &self.bar {
             let Some((_, c)) = self.carriers.iter().find(|c| c.0 == *i) else { continue };
-            let y = if duck == Some(*i) { self.duck_by(st, s.rect) } else { 0.0 };
+            let away = duck == Some(*i) || self.held_off;
+            let y = if away { self.duck_by(st, s.rect) } else { 0.0 };
             let _ = c.shift(y, motion.follow());
         }
     }
@@ -645,6 +662,50 @@ impl Overlay {
         self.ducked = want;
         self.place_duck(st, motion, want);
         self.mask(st);
+    }
+    /// Left and right ends of the islands on this screen.
+    fn swipe_span(&self) -> Option<(f32, f32)> {
+        let mut span: Option<(f32, f32)> = None;
+        for s in self.bar.iter().filter(|b| self.side.shows(b.0) && matches!(b.1.what, What::Island(_))).map(|b| b.1.rect) {
+            span = Some(match span {
+                Some((l, r)) => (l.min(s.x), r.max(s.right())),
+                None => (s.x, s.right()),
+            });
+        }
+        span
+    }
+    /// Under the islands, from one end of the row to the other. When they are away, the lip at the edge.
+    pub fn swipe_under(&self, st: &State, x: f32, y: f32) -> bool {
+        if self.side != Side::Here {
+            return false;
+        }
+        let Some((left, right)) = self.swipe_span() else { return false };
+        if x < left || x > right {
+            return false;
+        }
+        match st.cfg.bar.edge {
+            Edge::Bottom => y >= self.ctx.h - 16.0 && y <= self.ctx.h,
+            Edge::Top => y >= 0.0 && y <= 16.0,
+        }
+    }
+    pub fn held_off(&self) -> bool {
+        self.held_off
+    }
+    pub fn held_until(&self) -> Option<Instant> {
+        self.held_until
+    }
+    /// Put every island away after a swipe, or bring them back.
+    pub fn hold_off(&mut self, st: &State, motion: Motion, away: bool, until: Option<Instant>) {
+        self.held_off = away;
+        self.held_until = until.filter(|_| away);
+        self.place_duck(st, motion, self.ducked);
+        self.mask(st);
+    }
+    /// A timed swipe has run out.
+    pub fn swipe_due(&mut self, st: &State, motion: Motion, now: Instant) {
+        if self.held_until.is_some_and(|t| now >= t) {
+            self.hold_off(st, motion, false, None);
+        }
     }
     /// The part between the middle of an island and the edge of the screen. It belongs to the island
     /// too: the edge is easy to hit, and the pointer is there when it has called the bar.
@@ -703,7 +764,7 @@ impl Overlay {
         slots.into_iter().find_map(|s| {
             let f = self.surface(s)?;
             if let Slot::Bar(i) = s {
-                if self.ducked == Some(i) {
+                if self.ducked == Some(i) || self.held_off {
                     return self.lip(st, f.rect).contains(x, y).then_some((s, None));
                 }
             }

@@ -26,6 +26,10 @@ choice!(
     Hide { Never, Covered, Always }
 );
 choice!(
+    /// After a swipe, the island comes back by itself or waits for the same gesture.
+    SwipeHold { Timed, Stay }
+);
+choice!(
     /// Which limit of an account stands for all of them.
     Number { Fullest, Session, Week }
 );
@@ -184,6 +188,11 @@ pub struct Bar {
     pub hide: Hide,
     /// Only while the bar never hides.
     pub reserve_space: bool,
+    /// A sideways swipe under an island hides that island.
+    pub swipe: bool,
+    pub swipe_hold: SwipeHold,
+    /// Seconds a timed swipe keeps the island away.
+    pub swipe_secs: u32,
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
     pub magnify: bool,
@@ -337,6 +346,9 @@ impl Default for Bar {
             floating_panels: false,
             hide: Hide::Never,
             reserve_space: true,
+            swipe: false,
+            swipe_hold: SwipeHold::Timed,
+            swipe_secs: 5,
             icon_size: 26.0,
             magnify: true,
             middle_click_closes: false,
@@ -445,6 +457,7 @@ impl Config {
             self.look.accent.clear();
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
+        self.bar.swipe_secs = self.bar.swipe_secs.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
     }
     pub fn load(path: &Path) -> Config {

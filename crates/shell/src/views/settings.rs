@@ -292,7 +292,7 @@ fn page_has_news(st: &State, p: Page) -> bool {
     let ids: &[&str] = match p {
         Page::General => &["language"],
         Page::Look => &["accent"],
-        Page::Bar => &["apps_on", "floating_panels", "bar_mode", "tray_icons", "clips", "disk", "middle_click", "icon_size"],
+        Page::Bar => &["apps_on", "floating_panels", "bar_mode", "swipe", "tray_icons", "clips", "disk", "middle_click", "icon_size"],
         Page::Search => &["yandex"],
         Page::Alerts => &["cursor"],
         _ => &[],
@@ -375,6 +375,18 @@ fn rows(l: &mut List, p: Page) {
                 }
                 Hide::Covered => l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume.")),
                 Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
+            }
+            l.news("swipe");
+            l.toggle(tr("Swipe to hide"), tr("Draw the pointer under the islands, from one end to the other"), cfg.bar.swipe, |c| c.bar.swipe ^= true);
+            if cfg.bar.swipe {
+                l.pick(
+                    tr("Hide"),
+                    "",
+                    picks!(cfg.bar.swipe_hold, bar.swipe_hold; tr("For a time") => SwipeHold::Timed, tr("Until the gesture") => SwipeHold::Stay),
+                );
+                if cfg.bar.swipe_hold == SwipeHold::Timed {
+                    l.pick(tr("For how long"), "", picks!(cfg.bar.swipe_secs, bar.swipe_secs; "3 s" => 3, "5 s" => 5, "10 s" => 10, "20 s" => 20));
+                }
             }
             l.section(tr("Islands"));
             l.note(tr("Drag islands along the bar to arrange them."));

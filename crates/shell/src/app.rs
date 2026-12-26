@@ -87,6 +87,8 @@ pub enum Tick {
     Restyle,
     Display,
     Trim,
+    /// A timed swipe brings the island back.
+    Swipe,
     /// The second click of a double click on a tray icon did not come.
     TrayClick,
     /// Give a tray app time to take focus or finish exiting.
@@ -187,6 +189,10 @@ pub struct App {
     /// Parts of a wheel step not used yet.
     pub turned: i32,
     pub grab: crate::input::Grab,
+    /// Where a swipe under the islands began: screen, the point, and when it started.
+    swipe_from: Option<(usize, f32, f32, Instant)>,
+    /// After a swipe, wait until the pointer leaves the edge before another one can count.
+    swipe_lock: bool,
     pub focus_tray: bool,
     pub focus: Option<(isize, Slot, Place)>,
     /// What the place with the focus is called.
@@ -294,6 +300,8 @@ impl App {
             switch_cursor: None,
             turned: 0,
             grab: crate::input::Grab::None,
+            swipe_from: None,
+            swipe_lock: false,
             focus_tray: false,
             focus: None,
             focus_name: String::new(),
@@ -687,6 +695,7 @@ impl App {
                 }
             }
             Tick::Yield => self.yield_islands(),
+            Tick::Swipe => self.swipe_back(),
             Tick::Input => {
                 self.read_input();
                 self.after(Tick::Input, 300);
@@ -1314,6 +1323,74 @@ impl App {
         if floating {
             self.after(Tick::Yield, 40);
         }
+    }
+    /// A quick sideways swipe along the bottom edge, under the islands, hides them all or brings them back.
+    pub(crate) fn swipe_move(&mut self, n: usize, x: f32, y: f32) {
+        let ready = self.st.cfg.bar.swipe
+            && matches!(self.grab, crate::input::Grab::None)
+            && self.shown.panel.is_none()
+            && self.shown.menu.is_none();
+        if !ready || !self.screens[n].swipe_under(&self.st, x, y) {
+            self.swipe_from = None;
+            self.swipe_lock = false;
+            return;
+        }
+        if self.swipe_lock {
+            return;
+        }
+        match self.swipe_from {
+            Some((sn, x0, y0, at)) if sn == n => {
+                let (dx, dy) = (x - x0, y - y0);
+                let quick = at.elapsed() <= Duration::from_millis(700);
+                if quick && dx.abs() >= 72.0 && dx.abs() > dy.abs() * 2.0 {
+                    self.swipe_from = None;
+                    self.swipe_lock = true;
+                    self.toggle_swipe(n);
+                } else if !quick {
+                    self.swipe_from = Some((n, x, y, Instant::now()));
+                }
+            }
+            _ => self.swipe_from = Some((n, x, y, Instant::now())),
+        }
+    }
+    pub(crate) fn swipe_left(&mut self) {
+        self.swipe_from = None;
+        self.swipe_lock = false;
+    }
+    fn toggle_swipe(&mut self, n: usize) {
+        if self.screens[n].held_off() {
+            self.screens[n].hold_off(&self.st, self.motion, false, None);
+            self.arm_swipe();
+            return;
+        }
+        let until = (self.st.cfg.bar.swipe_hold == smooth_core::config::SwipeHold::Timed)
+            .then(|| Instant::now() + Duration::from_secs(self.st.cfg.bar.swipe_secs as u64));
+        self.screens[n].hold_off(&self.st, self.motion, true, until);
+        self.arm_swipe();
+    }
+    fn swipe_back(&mut self) {
+        let now = Instant::now();
+        for s in &mut self.screens {
+            s.swipe_due(&self.st, self.motion, now);
+        }
+        self.arm_swipe();
+    }
+    fn arm_swipe(&mut self) {
+        let next = self.screens.iter().filter_map(|s| s.held_until()).min();
+        match next {
+            Some(t) => self.after(Tick::Swipe, t.saturating_duration_since(Instant::now()).as_millis() as u64 + 20),
+            None => self.cancel(Tick::Swipe),
+        }
+    }
+    fn clear_swipes(&mut self) {
+        self.swipe_from = None;
+        self.swipe_lock = false;
+        for s in &mut self.screens {
+            if s.held_off() {
+                s.hold_off(&self.st, self.motion, false, None);
+            }
+        }
+        self.cancel(Tick::Swipe);
     }
 
     pub fn refresh_apps(&mut self) {
@@ -2122,6 +2199,9 @@ impl App {
         }
         if was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify || was.bar.icon_size != now.bar.icon_size {
             self.after(Tick::Restyle, 0);
+        }
+        if was.bar.swipe && !now.bar.swipe {
+            self.clear_swipes();
         }
         self.dirty = topic::ALL;
     }

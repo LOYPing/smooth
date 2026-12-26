@@ -37,11 +37,15 @@ fn agenda_height(st: &State) -> f32 {
         n.min(4) as f32 * 40.0
     }
 }
+/// The music card is only for a song that is playing now.
+fn show_media(st: &State) -> bool {
+    st.cfg.home.media && st.track.as_ref().is_some_and(|t| t.playing)
+}
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let h = &st.cfg.home;
     let mut y = PAD + 50.0 + 12.0;
-    if h.media && st.track.is_some() {
+    if show_media(st) {
         y += 116.0 + 10.0;
     }
     if h.timer {
@@ -78,7 +82,7 @@ pub fn draw(ui: &mut Ui) {
     ui.text(&greeting(st), rect(head.x, head.y + 2.0, head.w, 26.0), 19.0, 600, c.text);
     ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
 
-    if h.media && st.track.is_some() {
+    if show_media(st) {
         media(ui, a.cut_top(116.0));
         a.cut_top(10.0);
     }
