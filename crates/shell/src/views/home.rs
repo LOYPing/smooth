@@ -4,7 +4,7 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_compose::Align;
 use smooth_core::date::{clock, countdown, minutes};
-use smooth_core::i18n::{capital, long_date, month, tr, weekday_short};
+use smooth_core::i18n::{capital, long_date, tr, weekday_short};
 use smooth_core::stash::StashKind;
 use smooth_core::{rect, Rect};
 
@@ -168,6 +168,7 @@ fn media(ui: &mut Ui, r: Rect) {
         None => music_color(ui.st),
     };
     let now_cover = ui.st.cover.clone();
+    let open = player_target(ui.st, &t.app);
     ui.p.fill_gradient(r, 18.0, &[(0.0, tint.alpha(0.26)), (1.0, tint.alpha(0.07))], true);
     let mut a = r.inset(12.0, 12.0);
     let cover = a.cut_left(92.0);
@@ -175,6 +176,10 @@ fn media(ui: &mut Ui, r: Rect) {
         media_art(ui, &w.cover, &w.app, cover, 1.0 - mix);
     }
     media_art(ui, &now_cover, &t.app, cover, if fade.is_some() { mix } else { 1.0 });
+    if let Some(act) = &open {
+        let s = ui.spot(cover, tr("Open"), 13.0, act.clone());
+        s.detail = t.title.clone();
+    }
     a.cut_left(14.0);
     let mut top = a.cut_top(40.0);
     if t.sources > 1 {
@@ -187,7 +192,14 @@ fn media(ui: &mut Ui, r: Rect) {
     }
     let shown = if fade.is_some() { mix } else { 1.0 };
     ui.text(&t.title, rect(top.x, top.y, top.w, 21.0), 14.5, 600, c.text.alpha(shown));
-    ui.text(if t.artist.is_empty() { tr("Unknown artist") } else { &t.artist }, rect(top.x, top.y + 20.0, top.w, 18.0), 12.5, 400, c.dim.alpha(shown));
+    let artist = if t.artist.is_empty() { tr("Unknown artist") } else { t.artist.as_str() };
+    ui.text(artist, rect(top.x, top.y + 20.0, top.w, 18.0), 12.5, 400, c.dim.alpha(shown));
+    if let Some(act) = open {
+        let tw = ui.p.measure(&t.title, 14.5, 600).max(ui.p.measure(artist, 12.5, 400));
+        let hit = rect(top.x - 4.0, top.y, (tw + 8.0).min(top.w + 4.0), top.h);
+        let s = ui.spot(hit, tr("Open"), 8.0, act);
+        s.detail = t.title.clone();
+    }
     let mut keys = a.cut_bottom(32.0);
     let now = t.now();
     if t.duration > 0.0 {
@@ -207,8 +219,22 @@ fn media(ui: &mut Ui, r: Rect) {
         ui.text(&countdown(now as i64), keys.cut_left(w), 11.5, 400, c.dim);
         ui.right(&countdown(t.duration as i64), keys.cut_right(w), 11.5, 400, c.dim);
     }
+    keys.cut_left(keys.w / 2.0 - 48.0);
     use smooth_platform::media::Cmd;
     transport_keys(ui, keys, t.playing, t.can_prev.then_some(Cmd::Prev), Some(Cmd::Toggle), t.can_next.then_some(Cmd::Next));
+}
+
+fn player_target(st: &State, source: &str) -> Option<Act> {
+    if source.is_empty() {
+        return None;
+    }
+    let windows = st.wins.iter().filter_map(|w| Some((st.owner.get(&w.hwnd)?.as_str(), w.aumid.as_str(), w.exe.as_str())));
+    if let Some(id) = smooth_core::tasks::media_owner(source, windows) {
+        return Some(Act::App(id.to_owned()));
+    }
+    let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
+    let idx = smooth_core::tasks::match_app(source, source, &apps)?;
+    Some(Act::Launch(st.apps[idx].id.clone()))
 }
 
 pub(super) fn transport_keys(
@@ -258,8 +284,7 @@ fn timer(ui: &mut Ui, r: Rect) {
     ui.button(focus, Some(g::FOCUS), &format!("{} {m}", tr("Focus")), Kind::Primary, Act::Focus);
     a.cut_right(8.0);
     for n in [15, 5] {
-        let unit = if smooth_core::i18n::russian() { "мин" } else { "min" };
-        ui.button(a.cut_right(if n > 9 { 62.0 } else { 55.0 }), None, &format!("{n} {unit}"), Kind::Normal, Act::Timer(n * 60)).label = format!("{} {n} {unit}", tr("Timer"));
+        ui.button(a.cut_right(if n > 9 { 62.0 } else { 55.0 }), None, &format!("{n} {}", tr("min")), Kind::Normal, Act::Timer(n * 60)).label = format!("{} {n} {}", tr("Timer"), tr("min"));
         a.cut_right(6.0);
     }
     ui.spot(a, tr("Set a timer"), 10.0, Act::Field(Field::Timer)).role = Role::Field;
@@ -286,9 +311,9 @@ pub fn ago(st: &State, utc: i64) -> String {
     let s = (super::bar::utc(st) - utc).max(0);
     match s {
         0..=59 => tr("now").into(),
-        60..=3599 => format!("{} {}", s / 60, if smooth_core::i18n::russian() { "мин" } else { "min" }),
-        3600..=86399 => format!("{} {}", s / 3600, if smooth_core::i18n::russian() { "ч" } else { "h" }),
-        _ => smooth_core::i18n::plural((s / 86400) as u64, "day", "days", ["dzień", "dni", "dni"], ["день", "дня", "дней"]),
+        60..=3599 => format!("{} {}", s / 60, tr("min")),
+        3600..=86399 => format!("{} {}", s / 3600, tr("h")),
+        _ => smooth_core::i18n::plural((s / 86400) as u64, "day", "days"),
     }
 }
 
@@ -376,7 +401,7 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     if st.day != today {
         ui.button(head.cut_right(68.0).inset(2.0, 3.0), None, tr("Today"), Kind::Normal, Act::Day(today));
     }
-    let title = format!("{} {}", month(st.day.m), st.day.y);
+    let title = smooth_core::i18n::month_year(st.day);
     let w = ui.p.measure(&title, 14.0, 600) + 34.0;
     let mut t = head.cut_left(w);
     ui.spot(t.inset(-4.0, 3.0), tr("Whole month"), 9.0, Act::Month).role = Role::Toggle(st.month);
