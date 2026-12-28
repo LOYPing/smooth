@@ -111,6 +111,7 @@ pub enum Island {
     Wallpaper,
     Tray,
     Clips,
+    PowerShell,
     ShowDesktop,
 }
 
@@ -129,6 +130,7 @@ impl Island {
         Island::Wallpaper,
         Island::Tray,
         Island::Clips,
+        Island::PowerShell,
         Island::ShowDesktop,
     ];
     /// The pill and the apps are the bar itself; the rest can be switched off.
@@ -357,7 +359,7 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Cpu, Status, Pill, Clips, Apps, Ai],
+            order: vec![Disk, Memory, Cpu, Status, Pill, Clips, PowerShell, Apps, Ai],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,

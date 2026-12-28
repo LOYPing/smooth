@@ -184,6 +184,7 @@ pub enum Act {
     EndProcess(u32),
     Window(isize),
     ShowDesktop,
+    PowerShell,
     CloseWindow(isize),
     Media(os::media::Cmd),
     Timer(i64),

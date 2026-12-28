@@ -583,6 +583,12 @@ impl Overlay {
             self.thumbs_at = Some(Instant::now());
         }
     }
+    /// After the screen was off: nothing may be left halfway.
+    pub fn settle(&self) {
+        for s in self.bar.iter().map(|b| &b.1).chain([&self.pop, &self.sheet, &self.menu, &self.tip, &self.cargo].into_iter().flatten()) {
+            let _ = s.glass.settle();
+        }
+    }
     /// Rebuild thumbnails only when their composition device has been lost.
     pub fn check_thumbs(&mut self) {
         if !self.thumbs.healthy() {
@@ -739,7 +745,7 @@ impl Overlay {
         self.mask(st);
     }
     /// Left and right ends of the islands on this screen.
-    fn swipe_span(&self) -> Option<(f32, f32)> {
+    pub(crate) fn swipe_span(&self) -> Option<(f32, f32)> {
         let mut span: Option<(f32, f32)> = None;
         for s in self.bar.iter().filter(|b| self.side.shows(b.0) && matches!(b.1.what, What::Island(_))).map(|b| b.1.rect) {
             span = Some(match span {

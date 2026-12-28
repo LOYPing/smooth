@@ -570,3 +570,4 @@ The pill tells, a click opens Cursor = Капсула сообщит, нажат
 The pill tells. T3 Code opens the thread, Cursor comes forward = Капсула сообщит. T3 Code откроет ветку, Cursor выйдет вперёд
 Until the gesture = Пока снова не смахнёшь
 Watch Cursor agents = Следить за агентами Cursor
+PowerShell as administrator = PowerShell от администратора

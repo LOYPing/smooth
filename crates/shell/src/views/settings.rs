@@ -293,6 +293,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Wallpaper => tr("Wallpaper"),
         Island::Clips => tr("Clipboard"),
         Island::ShowDesktop => tr("Show desktop"),
+        Island::PowerShell => tr("PowerShell as administrator"),
     }
 }
 
@@ -310,7 +311,7 @@ fn page_has_news(st: &State, p: Page) -> bool {
     let ids: &[&str] = match p {
         Page::General => &["languages", "game_keys"],
         Page::Look => &["accent"],
-        Page::Bar => &["apps_on", "floating_panels", "bar_mode", "swipe", "tray_icons", "clips", "show_desktop", "disk", "middle_click", "icon_size"],
+        Page::Bar => &["apps_on", "floating_panels", "bar_mode", "swipe", "tray_icons", "clips", "powershell", "show_desktop", "disk", "middle_click", "icon_size"],
         Page::Search => &["yandex"],
         Page::Alerts => &["cursor"],
         Page::Keys => &["keys_win_n", "keys_mixer"],
@@ -420,6 +421,9 @@ fn rows(l: &mut List, p: Page) {
                 let on = cfg.bar.order.contains(&i);
                 if i == Island::Clips {
                     l.news("clips");
+                }
+                if i == Island::PowerShell {
+                    l.news("powershell");
                 }
                 if i == Island::ShowDesktop {
                     l.news("show_desktop");

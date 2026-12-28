@@ -570,3 +570,4 @@ The pill tells, a click opens Cursor = The pill tells, a click opens Cursor
 The pill tells. T3 Code opens the thread, Cursor comes forward = The pill tells. T3 Code opens the thread, Cursor comes forward
 Until the gesture = Until the gesture
 Watch Cursor agents = Watch Cursor agents
+PowerShell as administrator = PowerShell as administrator
